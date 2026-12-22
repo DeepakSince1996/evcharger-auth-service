@@ -1,0 +1,72 @@
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '4.1.4'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+group = 'org.evcharger'
+version = '0.1.0-SNAPSHOT'
+
+repositories {
+    // evcharger-model is consumed as a library jar published with `gradlew publishToMavenLocal`.
+    mavenLocal {
+        content { includeGroup 'org.evcharger' }
+    }
+    mavenCentral()
+}
+
+// Local CODE JARs (API documentation framework): not published, so the path comes from the
+// `codeApidocLibPath` Gradle property (e.g. in gradle.properties or ~/.gradle/gradle.properties).
+def codeApidocLibPath = providers.gradleProperty('codeApidocLibPath').orNull
+def codeApidocJars = files(
+        "$codeApidocLibPath/CODE-APIDocFramework-1.0.0.jar",
+        "$codeApidocLibPath/CODE-APIDoc-1.0.0.jar")
+
+dependencies {
+    implementation 'org.evcharger:evcharger-model:1.0-SNAPSHOT'
+
+    // CODE-APIDoc serves the /docs pages (Thymeleaf templates) and its pom is not resolved for local jars.
+    implementation codeApidocJars
+    implementation 'org.springframework.boot:spring-boot-starter-thymeleaf'
+    implementation 'org.apache.pdfbox:pdfbox:3.0.5'
+
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'org.springframework.boot:spring-boot-starter-flyway'
+    implementation 'org.flywaydb:flyway-database-postgresql'
+
+    runtimeOnly 'org.postgresql:postgresql'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-security-test'
+    testRuntimeOnly 'com.h2database:h2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-parameters'
+}
+
+tasks.named('compileJava') {
+    // Gradle silently ignores missing local files; fail with a useful message instead.
+    doFirst {
+        def missing = codeApidocJars.files.findAll { !it.exists() }
+        if (missing) {
+            throw new IllegalStateException("Missing CODE JARs: ${missing.join(', ')}. Set codeApidocLibPath to their directory.")
+        }
+    }
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    testLogging {
+        events 'failed', 'skipped'
+        exceptionFormat = 'full'
+    }
+}

@@ -1,0 +1,11 @@
+.gradle/
+logs/
+/gradle.properties
+build/
+bin/
+out/
+*.pem
+.idea/
+.vscode/
+*.iml
+.env

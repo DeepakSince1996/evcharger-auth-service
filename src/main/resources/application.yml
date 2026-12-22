@@ -1,0 +1,62 @@
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/evcharger_auth}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+  jackson:
+    default-property-inclusion: non_null
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+
+server:
+  port: ${SERVER_PORT:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+api:
+  document:
+    # Serves the API reference at /docs (CODE-APIDoc); set false to switch it off.
+    enabled: ${API_DOC_ENABLED:true}
+
+# Log output: console plus a rolling file (logback-spring.xml). The file is <dir>/<application name>.log.
+app:
+  log:
+    dir: ${LOG_DIR:logs}
+    max-file-size: ${LOG_MAX_FILE_SIZE:10MB}
+    max-history: ${LOG_MAX_HISTORY:30}
+    total-size-cap: ${LOG_TOTAL_SIZE_CAP:1GB}
+
+logging:
+  level:
+    root: ${LOG_LEVEL_ROOT:INFO}
+    evcharger.auth: ${LOG_LEVEL:INFO}
+
+auth:
+  jwt:
+    issuer: ${AUTH_JWT_ISSUER:evcharger-auth}
+    access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:15m}
+    refresh-token-ttl: ${AUTH_REFRESH_TOKEN_TTL:14d}
+    # PEM text or a Spring resource location (file:/path/private.pem) holding a PKCS#8 RSA private key.
+    # Leave empty in development to use an ephemeral key; tokens are then invalid after a restart.
+    private-key: ${AUTH_JWT_PRIVATE_KEY:}
+    public-key: ${AUTH_JWT_PUBLIC_KEY:}
+    key-id: ${AUTH_JWT_KEY_ID:}
+  platform:
+    org-code: ${AUTH_PLATFORM_ORG_CODE:EVPLATFORM}
+    org-name: ${AUTH_PLATFORM_ORG_NAME:EV Platform}
+    admin-name: ${AUTH_PLATFORM_ADMIN_NAME:Platform Admin}
+    admin-email: ${AUTH_PLATFORM_ADMIN_EMAIL:admin@evcharger.local}
+    # When empty a random password is generated and logged once on first start.
+    admin-password: ${AUTH_PLATFORM_ADMIN_PASSWORD:}
+  login:
+    max-failed-attempts: ${AUTH_MAX_FAILED_ATTEMPTS:5}
+  cors:
+    allowed-origins: ${AUTH_CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}

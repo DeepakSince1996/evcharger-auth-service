@@ -1,0 +1,390 @@
+package evcharger.auth;
+
+import com.jayway.jsonpath.JsonPath;
+import com.nimbusds.jose.crypto.RSASSAVerifier;
+import com.nimbusds.jose.jwk.JWK;
+import com.nimbusds.jose.jwk.JWKSet;
+import com.nimbusds.jose.jwk.RSAKey;
+import com.nimbusds.jwt.SignedJWT;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@ActiveProfiles("test")
+class AuthServiceIntegrationTest {
+    private static final String PLATFORM_ADMIN = "root@evcharger.test";
+    private static final String PLATFORM_PASSWORD = "RootPassw0rd!";
+
+    @Autowired
+    MockMvc mvc;
+
+    String platformToken;
+
+    @BeforeEach
+    void loginPlatformAdmin() throws Exception {
+        platformToken = login(PLATFORM_ADMIN, PLATFORM_PASSWORD, null);
+    }
+
+    @Test
+    void onboardsOrganizationAndAuthorizesItsMembers() throws Exception {
+        String hubUi = uniqueId("hub-ui");
+        json(post("/api/v1/clients").header("Authorization", bearer(platformToken)),
+                """
+                {"clientId":"%s","name":"Hub UI","clientType":"WEB_APP"}""".formatted(hubUi))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.clientSecret").doesNotExist());
+
+        String code = uniqueId("ACME").toUpperCase();
+        String adminEmail = uniqueId("admin") + "@acme.test";
+        String orgBody = json(post("/api/v1/organizations").header("Authorization", bearer(platformToken)),
+                """
+                {"orgCode":"%s","legalName":"Acme Energy Pvt Ltd","displayName":"Acme",
+                 "admin":{"fullName":"Alice Admin","email":"%s","password":"AlicePassw0rd"}}"""
+                        .formatted(code, adminEmail))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.organization.orgCode").value(code))
+                .andExpect(jsonPath("$.admin.roles[0]").value("ADMIN"))
+                .andExpect(jsonPath("$.admin.temporaryPassword").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        String orgId = JsonPath.read(orgBody, "$.organization.id");
+
+        String adminToken = login(adminEmail, "AlicePassw0rd", hubUi);
+        json(post("/api/v1/auth/validate"), "{\"token\":\"%s\",\"audience\":\"%s\"}".formatted(adminToken, hubUi))
+                .andExpect(jsonPath("$.active").value(true))
+                .andExpect(jsonPath("$.organizationId").value(orgId))
+                .andExpect(jsonPath("$.roles[0]").value("ADMIN"));
+        json(post("/api/v1/auth/validate"), "{\"token\":\"%s\",\"audience\":\"other-app\"}".formatted(adminToken))
+                .andExpect(jsonPath("$.active").value(false))
+                .andExpect(jsonPath("$.reason").value("AUDIENCE_MISMATCH"));
+
+        // The org admin may manage members but not onboard organizations.
+        json(post("/api/v1/organizations").header("Authorization", bearer(adminToken)), "{}")
+                .andExpect(status().isBadRequest());
+        json(post("/api/v1/organizations").header("Authorization", bearer(adminToken)),
+                """
+                {"orgCode":"NOPE1","legalName":"x","displayName":"x",
+                 "admin":{"fullName":"x","email":"x@x.test"}}""")
+                .andExpect(status().isForbidden());
+
+        String memberEmail = uniqueId("manager") + "@acme.test";
+        String memberBody = json(post("/api/v1/organizations/" + orgId + "/members")
+                        .header("Authorization", bearer(adminToken)),
+                """
+                {"fullName":"Bob Manager","email":"%s","roles":["HUB_MANAGER"],"title":"Site lead"}"""
+                        .formatted(memberEmail))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.temporaryPassword").isString())
+                .andReturn().getResponse().getContentAsString();
+        String memberId = JsonPath.read(memberBody, "$.id");
+        String temporaryPassword = JsonPath.read(memberBody, "$.temporaryPassword");
+
+        String memberToken = login(memberEmail, temporaryPassword, null);
+        authorize(memberToken, orgId, "[\"HUB_MANAGER\"]").andExpect(jsonPath("$.allowed").value(true));
+        authorize(memberToken, orgId, "[\"ADMIN\"]")
+                .andExpect(jsonPath("$.allowed").value(false))
+                .andExpect(jsonPath("$.reason").value("INSUFFICIENT_ROLE"));
+        authorize(memberToken, UUID.randomUUID().toString(), "[]")
+                .andExpect(jsonPath("$.allowed").value(false))
+                .andExpect(jsonPath("$.reason").value("ORGANIZATION_MISMATCH"));
+
+        // A plain member cannot manage members, and cannot see other organizations.
+        json(post("/api/v1/organizations/" + orgId + "/members").header("Authorization", bearer(memberToken)),
+                """
+                {"fullName":"Eve","email":"eve@acme.test","roles":["HUB_MANAGER"]}""")
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/organizations/" + UUID.randomUUID()).header("Authorization", bearer(memberToken)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/organizations/" + orgId + "/members").header("Authorization", bearer(memberToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2));
+
+        // Granting a role changes what the member is authorised for.
+        json(patch("/api/v1/organizations/" + orgId + "/members/" + memberId)
+                        .header("Authorization", bearer(adminToken)),
+                "{\"roles\":[\"HUB_MANAGER\",\"HUB_OWNER\"]}")
+                .andExpect(jsonPath("$.roles.length()").value(2));
+        authorize(memberToken, orgId, "[\"HUB_OWNER\"]").andExpect(jsonPath("$.allowed").value(true));
+
+        // Suspending the member invalidates their existing token immediately.
+        json(patch("/api/v1/organizations/" + orgId + "/members/" + memberId)
+                        .header("Authorization", bearer(adminToken)),
+                "{\"status\":\"SUSPENDED\"}")
+                .andExpect(jsonPath("$.status").value("SUSPENDED"));
+        json(post("/api/v1/auth/validate"), "{\"token\":\"%s\"}".formatted(memberToken))
+                .andExpect(jsonPath("$.active").value(false))
+                .andExpect(jsonPath("$.reason").value("MEMBERSHIP_NOT_ACTIVE"));
+        json(post("/api/v1/auth/login"), "{\"identifier\":\"%s\",\"password\":\"%s\"}".formatted(memberEmail, temporaryPassword))
+                .andExpect(status().isForbidden());
+
+        // The only admin cannot be removed or demoted.
+        String adminMemberId = JsonPath.read(orgBody, "$.admin.id");
+        mvc.perform(delete("/api/v1/organizations/" + orgId + "/members/" + adminMemberId)
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("LAST_ADMIN"));
+
+        // Suspending the organization blocks everyone in it.
+        json(put("/api/v1/organizations/" + orgId + "/status").header("Authorization", bearer(platformToken)),
+                "{\"status\":\"SUSPENDED\"}").andExpect(status().isOk());
+        json(post("/api/v1/auth/validate"), "{\"token\":\"%s\"}".formatted(adminToken))
+                .andExpect(jsonPath("$.reason").value("ORGANIZATION_NOT_ACTIVE"));
+    }
+
+    @Test
+    void hubScopeReflectsAssignmentsAndRoleRevocationImmediately() throws Exception {
+        String adminEmail = uniqueId("scopeadmin") + "@example.test";
+        String orgBody = json(post("/api/v1/organizations").header("Authorization", bearer(platformToken)),
+                """
+                {"orgCode":"%s","legalName":"Test","displayName":"Test",
+                 "admin":{"fullName":"Admin","email":"%s","password":"AlicePassw0rd"}}"""
+                        .formatted(uniqueId("SC").toUpperCase(), adminEmail))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String org = JsonPath.read(orgBody, "$.organization.id");
+        String adminToken = login(adminEmail, "AlicePassw0rd", null);
+        String managerEmail = uniqueId("scopemgr") + "@example.test";
+        String member = json(post("/api/v1/organizations/" + org + "/members").header("Authorization", bearer(adminToken)),
+                """
+                {"fullName":"Manager","email":"%s","password":"ManagerPass1","roles":["HUB_MANAGER","HUB_GROUP_MANAGER"]}"""
+                        .formatted(managerEmail))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String memberId = JsonPath.read(member, "$.id");
+        String managerToken = login(managerEmail, "ManagerPass1", null);
+        String hubId = UUID.randomUUID().toString();
+        String groupId = UUID.randomUUID().toString();
+        String scopeUrl = "/api/v1/organizations/" + org + "/members/" + memberId + "/hub-scope";
+        String scope = "{\"hubIds\":[\"%s\"],\"hubGroupIds\":[\"%s\"]}".formatted(hubId, groupId);
+        json(put(scopeUrl).header("Authorization", bearer(managerToken)), scope).andExpect(status().isForbidden());
+        json(put(scopeUrl).header("Authorization", bearer(adminToken)), scope).andExpect(status().isOk());
+        String accessRequest = "{\"token\":\"%s\",\"organizationId\":\"%s\"}".formatted(managerToken, org);
+        json(post("/api/v1/auth/hub-access"), accessRequest)
+                .andExpect(status().isOk()).andExpect(jsonPath("$.allHubs").value(false))
+                .andExpect(jsonPath("$.hubIds[0]").value(hubId))
+                .andExpect(jsonPath("$.hubGroupIds[0]").value(groupId));
+        json(post("/api/v1/auth/hub-access"),
+                "{\"token\":\"%s\",\"organizationId\":\"%s\"}".formatted(managerToken, UUID.randomUUID()))
+                .andExpect(status().isForbidden());
+        json(patch("/api/v1/organizations/" + org + "/members/" + memberId)
+                .header("Authorization", bearer(adminToken)), "{\"roles\":[\"HUB_GROUP_MANAGER\"]}")
+                .andExpect(status().isOk());
+        json(post("/api/v1/auth/hub-access"), accessRequest)
+                .andExpect(jsonPath("$.hubIds.length()").value(0))
+                .andExpect(jsonPath("$.hubGroupIds[0]").value(groupId));
+        json(patch("/api/v1/organizations/" + org + "/members/" + memberId)
+                .header("Authorization", bearer(adminToken)), "{\"roles\":[\"HUB_MANAGER\",\"HUB_GROUP_MANAGER\"]}")
+                .andExpect(status().isOk());
+        json(post("/api/v1/auth/hub-access"), accessRequest)
+                .andExpect(jsonPath("$.hubIds.length()").value(0));
+    }
+
+    @Test
+    void serviceClientsGetServiceTokensAndHubCanVerifyJwtOffline() throws Exception {
+        String clientId = uniqueId("hub-service");
+        String body = json(post("/api/v1/clients").header("Authorization", bearer(platformToken)),
+                """
+                {"clientId":"%s","name":"Hub Service","clientType":"SERVICE","scopes":["hub:read","hub:write"]}"""
+                        .formatted(clientId))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.clientSecret").isString())
+                .andReturn().getResponse().getContentAsString();
+        String secret = JsonPath.read(body, "$.clientSecret");
+
+        json(post("/api/v1/auth/client-token"), "{\"clientId\":\"%s\",\"clientSecret\":\"wrong\"}".formatted(clientId))
+                .andExpect(status().isUnauthorized());
+        String tokenBody = json(post("/api/v1/auth/client-token"),
+                "{\"clientId\":\"%s\",\"clientSecret\":\"%s\"}".formatted(clientId, secret))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.scope").value("hub:read hub:write"))
+                .andReturn().getResponse().getContentAsString();
+        String serviceToken = JsonPath.read(tokenBody, "$.accessToken");
+
+        json(post("/api/v1/auth/validate"), "{\"token\":\"%s\"}".formatted(serviceToken))
+                .andExpect(jsonPath("$.active").value(true))
+                .andExpect(jsonPath("$.tokenType").value("SERVICE"));
+        // Services can read but not administer, and have no user profile.
+        mvc.perform(get("/api/v1/users/me").header("Authorization", bearer(serviceToken)))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/clients").header("Authorization", bearer(serviceToken)))
+                .andExpect(status().isForbidden());
+
+        // Offline verification exactly as a resource server would do with the published JWKS.
+        String jwksJson = mvc.perform(get("/.well-known/jwks.json")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JWK jwk = JWKSet.parse(jwksJson).getKeys().get(0);
+        assertThat(jwk.isPrivate()).isFalse();
+        SignedJWT jwt = SignedJWT.parse(serviceToken);
+        assertThat(jwt.getHeader().getKeyID()).isEqualTo(jwk.getKeyID());
+        assertThat(jwt.verify(new RSASSAVerifier((RSAKey) jwk))).isTrue();
+
+        // Deactivating the client revokes its tokens at the validate endpoint.
+        json(put("/api/v1/clients/" + clientId + "/status").header("Authorization", bearer(platformToken)),
+                "{\"status\":\"INACTIVE\"}").andExpect(status().isOk());
+        json(post("/api/v1/auth/validate"), "{\"token\":\"%s\"}".formatted(serviceToken))
+                .andExpect(jsonPath("$.reason").value("CLIENT_NOT_ACTIVE"));
+    }
+
+    @Test
+    void driversRegisterAndManageVehicles() throws Exception {
+        String email = uniqueId("driver") + "@mail.test";
+        json(post("/api/v1/auth/register"),
+                """
+                {"fullName":"Dan Driver","email":"%s","password":"DriverPassw0rd"}""".formatted(email))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.roles[0]").value("DRIVER"))
+                .andExpect(jsonPath("$.organizationId").doesNotExist());
+        json(post("/api/v1/auth/register"),
+                """
+                {"fullName":"Dup","email":"%s","password":"DriverPassw0rd"}""".formatted(email))
+                .andExpect(status().isConflict());
+
+        String token = login(email, "DriverPassw0rd", null);
+        String reg = "KA 01 " + Math.abs(UUID.randomUUID().hashCode() % 9000 + 1000);
+        String first = json(post("/api/v1/users/me/vehicles").header("Authorization", bearer(token)),
+                """
+                {"registrationNumber":"%s","make":"Tata","model":"Nexon EV","batteryCapacityKwh":40.5}""".formatted(reg))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isDefault").value(true))
+                .andExpect(jsonPath("$.registrationNumber").value(reg.replace(" ", "")))
+                .andReturn().getResponse().getContentAsString();
+        String firstId = JsonPath.read(first, "$.id");
+
+        json(post("/api/v1/users/me/vehicles").header("Authorization", bearer(token)),
+                """
+                {"registrationNumber":"%s","make":"Tata","model":"Nexon EV"}""".formatted(reg))
+                .andExpect(status().isConflict());
+
+        String second = json(post("/api/v1/users/me/vehicles").header("Authorization", bearer(token)),
+                """
+                {"registrationNumber":"MH12%d","make":"MG","model":"ZS EV","isDefault":true}"""
+                        .formatted(Math.abs(UUID.randomUUID().hashCode() % 90000 + 10000)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.isDefault").value(true))
+                .andReturn().getResponse().getContentAsString();
+        String secondId = JsonPath.read(second, "$.id");
+        mvc.perform(get("/api/v1/users/me/vehicles/" + firstId).header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.isDefault").value(false));
+
+        mvc.perform(delete("/api/v1/users/me/vehicles/" + secondId).header("Authorization", bearer(token)))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/api/v1/users/me/vehicles").header("Authorization", bearer(token)))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].isDefault").value(true));
+
+        // Another user cannot see the vehicle.
+        String otherEmail = uniqueId("other") + "@mail.test";
+        json(post("/api/v1/auth/register"),
+                """
+                {"fullName":"Olga","email":"%s","password":"OtherPassw0rd"}""".formatted(otherEmail))
+                .andExpect(status().isCreated());
+        String otherToken = login(otherEmail, "OtherPassw0rd", null);
+        mvc.perform(get("/api/v1/users/me/vehicles/" + firstId).header("Authorization", bearer(otherToken)))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/v1/organizations").header("Authorization", bearer(otherToken)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void refreshTokensRotateAndReplayRevokesTheSession() throws Exception {
+        String email = uniqueId("refresh") + "@mail.test";
+        json(post("/api/v1/auth/register"),
+                """
+                {"fullName":"Rita","email":"%s","password":"RefreshPassw0rd"}""".formatted(email))
+                .andExpect(status().isCreated());
+        String loginBody = json(post("/api/v1/auth/login"),
+                "{\"identifier\":\"%s\",\"password\":\"RefreshPassw0rd\"}".formatted(email))
+                .andReturn().getResponse().getContentAsString();
+        String firstRefresh = JsonPath.read(loginBody, "$.refreshToken");
+
+        String rotated = json(post("/api/v1/auth/refresh"), "{\"refreshToken\":\"%s\"}".formatted(firstRefresh))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String secondRefresh = JsonPath.read(rotated, "$.refreshToken");
+        assertThat(secondRefresh).isNotEqualTo(firstRefresh);
+
+        json(post("/api/v1/auth/refresh"), "{\"refreshToken\":\"%s\"}".formatted(firstRefresh))
+                .andExpect(status().isUnauthorized());
+        json(post("/api/v1/auth/refresh"), "{\"refreshToken\":\"%s\"}".formatted(secondRefresh))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void locksCredentialAfterRepeatedFailuresUntilAdminResetsPassword() throws Exception {
+        String code = uniqueId("LOCK").toUpperCase();
+        String adminEmail = uniqueId("lockadmin") + "@lock.test";
+        String orgBody = json(post("/api/v1/organizations").header("Authorization", bearer(platformToken)),
+                """
+                {"orgCode":"%s","legalName":"Lock Org","displayName":"Lock",
+                 "admin":{"fullName":"Lena","email":"%s","password":"LenaPassw0rd"}}""".formatted(code, adminEmail))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String orgId = JsonPath.read(orgBody, "$.organization.id");
+        String adminToken = login(adminEmail, "LenaPassw0rd", null);
+
+        String memberEmail = uniqueId("locked") + "@lock.test";
+        String memberBody = json(post("/api/v1/organizations/" + orgId + "/members")
+                        .header("Authorization", bearer(adminToken)),
+                """
+                {"fullName":"Locky","email":"%s","password":"LockyPassw0rd","roles":["HUB_MANAGER"]}""".formatted(memberEmail))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String memberId = JsonPath.read(memberBody, "$.id");
+
+        for (int i = 0; i < 3; i++) {
+            json(post("/api/v1/auth/login"), "{\"identifier\":\"%s\",\"password\":\"bad-password\"}".formatted(memberEmail))
+                    .andExpect(status().isUnauthorized());
+        }
+        json(post("/api/v1/auth/login"), "{\"identifier\":\"%s\",\"password\":\"LockyPassw0rd\"}".formatted(memberEmail))
+                .andExpect(status().isLocked());
+
+        String reset = mvc.perform(post("/api/v1/organizations/" + orgId + "/members/" + memberId + "/reset-password")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        login(memberEmail, JsonPath.read(reset, "$.temporaryPassword"), null);
+    }
+
+    private String login(String identifier, String password, String clientId) throws Exception {
+        String client = clientId == null ? "" : ",\"clientId\":\"%s\"".formatted(clientId);
+        String body = json(post("/api/v1/auth/login"),
+                "{\"identifier\":\"%s\",\"password\":\"%s\"%s}".formatted(identifier, password, client))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.read(body, "$.accessToken");
+    }
+
+    private ResultActions authorize(String token, String orgId, String requiredRolesJson) throws Exception {
+        return json(post("/api/v1/auth/authorize"),
+                "{\"token\":\"%s\",\"organizationId\":\"%s\",\"requiredRoles\":%s}".formatted(token, orgId, requiredRolesJson))
+                .andExpect(status().isOk());
+    }
+
+    private ResultActions json(MockHttpServletRequestBuilder request, String body) throws Exception {
+        return mvc.perform(request.contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private static String bearer(String token) {
+        return "Bearer " + token;
+    }
+
+    private static String uniqueId(String prefix) {
+        return prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
+    }
+}

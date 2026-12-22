@@ -1,0 +1,12 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:authtest;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;INIT=CREATE DOMAIN IF NOT EXISTS timestamptz AS TIMESTAMP WITH TIME ZONE
+    username: sa
+    password:
+
+auth:
+  platform:
+    admin-email: root@evcharger.test
+    admin-password: RootPassw0rd!
+  login:
+    max-failed-attempts: 3
