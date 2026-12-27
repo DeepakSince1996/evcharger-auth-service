@@ -75,7 +75,16 @@ Generate a key pair: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:20
 | `GET/POST /api/v1/users/me/vehicles`, `GET/PUT/DELETE /{vehicleId}` | user | vehicles |
 | `POST/GET /api/v1/clients`, `POST /{clientId}/rotate-secret`, `PUT /{clientId}/status` | platform admin | application registration |
 
-Errors are RFC 9457 problem details with a stable `code` property. Credentials lock after
+API responses with a body use `{"payload": ..., "responseStatus": {"statusCode": "200",
+"statusDesc": "Success", "statusDetails": []}}`. HTTP status codes are unchanged. Lists, including
+paginated ones, are under a singular resource key inside `payload`, alongside `totalCount` (the
+full matching count); `page`/`size` request parameters are accepted but not echoed back. Errors omit `payload` and
+include messages, field names for validation errors, and the existing error code, where
+available, in `responseStatus.statusDetails`. HTTP 204 responses remain empty, and the JWKS,
+documentation and actuator endpoints retain their standard formats.
+The response schemas in CODE-APIDoc describe the contents of `payload`.
+
+Credentials lock after
 `auth.login.max-failed-attempts` (5) failures until an admin resets the password.
 Hub assignments require `HUB_MANAGER` or `HUB_OWNER`; group assignments require
 `HUB_GROUP_MANAGER`. IDs are logical references and are not checked against the

@@ -8,9 +8,11 @@ import evcharger.auth.service.HubScopeService;
 import evcharger.auth.service.UserService;
 import evcharger.auth.web.dto.AuthDto.*;
 import evcharger.auth.web.dto.HubScopeDto.HubAccess;
+import evcharger.auth.web.dto.HubScopeDto.HubAccessEnvelope;
 import evcharger.auth.web.dto.HubScopeDto.HubAccessRequest;
 import evcharger.auth.web.dto.UserDto.RegisterRequest;
 import evcharger.auth.web.dto.UserDto.UserResponse;
+import evcharger.auth.web.dto.UserDto.UserResponseEnvelope;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,7 +38,7 @@ public class AuthController {
     @APIDoc(reqCode = "AUTH-008", name = "Check hub scope",
             description = "Returns the caller's current hub and group assignments within an organization.",
             request = HubAccessRequest.class, authType = AuthType.NONE, defaultResponses = {400, 401, 403},
-            since = "0.1.0", responses = @Response(code = 200, description = "Current access.", schema = HubAccess.class))
+            since = "0.1.0", responses = @Response(code = 200, description = "Current access.", schema = HubAccessEnvelope.class))
     public HubAccess hubAccess(@Valid @RequestBody HubAccessRequest request) {
         return hubScopes.access(request.token(), request.organizationId());
     }
@@ -47,7 +49,7 @@ public class AuthController {
             description = "Password login for any user with an email address or phone number. Returns a JWT access token and a rotating refresh token. "
                     + "Credentials lock after repeated failures until an admin resets the password.",
             request = LoginRequest.class, authType = AuthType.NONE, defaultResponses = {400, 401}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Tokens issued.", schema = TokenResponse.class))
+            responses = @Response(code = 200, description = "Tokens issued.", schema = TokenResponseEnvelope.class))
     public TokenResponse login(@Valid @RequestBody LoginRequest request) {
         return authService.login(request);
     }
@@ -56,7 +58,7 @@ public class AuthController {
     @APIDoc(reqCode = "AUTH-002", name = "Refresh token",
             description = "Rotates a refresh token and issues a new token pair. Replaying an already used refresh token revokes all sessions of the user.",
             request = RefreshRequest.class, authType = AuthType.NONE, defaultResponses = {400, 401}, since = "0.1.0",
-            responses = @Response(code = 200, description = "New tokens issued.", schema = TokenResponse.class))
+            responses = @Response(code = 200, description = "New tokens issued.", schema = TokenResponseEnvelope.class))
     public TokenResponse refresh(@Valid @RequestBody RefreshRequest request) {
         return authService.refresh(request);
     }
@@ -77,7 +79,7 @@ public class AuthController {
     @APIDoc(reqCode = "AUTH-004", name = "Register driver",
             description = "Self-registration for EV drivers. The new user has no organization and the DRIVER role.",
             request = RegisterRequest.class, authType = AuthType.NONE, defaultResponses = {400, 409}, since = "0.1.0",
-            responses = @Response(code = 201, description = "Driver registered.", schema = UserResponse.class))
+            responses = @Response(code = 201, description = "Driver registered.", schema = UserResponseEnvelope.class))
     public UserResponse register(@Valid @RequestBody RegisterRequest request) {
         return userService.register(request);
     }
@@ -87,7 +89,7 @@ public class AuthController {
     @APIDoc(reqCode = "AUTH-005", name = "Client token",
             description = "client_credentials style token for a registered SERVICE client such as the Hub service.",
             request = ClientTokenRequest.class, authType = AuthType.NONE, defaultResponses = {400, 401}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Service token issued.", schema = TokenResponse.class))
+            responses = @Response(code = 200, description = "Service token issued.", schema = TokenResponseEnvelope.class))
     public TokenResponse clientToken(@Valid @RequestBody ClientTokenRequest request) {
         return authService.clientToken(request);
     }
@@ -98,7 +100,7 @@ public class AuthController {
             description = "Authentication: tells whether a token is valid and who it belongs to right now. "
                     + "Reflects live state, so suspended users and deactivated organizations are reported inactive at once.",
             request = ValidateRequest.class, authType = AuthType.NONE, defaultResponses = {400}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Token information; check the active flag.", schema = TokenInfo.class))
+            responses = @Response(code = 200, description = "Token information; check the active flag.", schema = TokenInfoEnvelope.class))
     public TokenInfo validate(@Valid @RequestBody ValidateRequest request) {
         return authService.introspect(request.token(), request.audience());
     }
@@ -109,7 +111,7 @@ public class AuthController {
             description = "Authorization: allowed when the token's organization matches and it holds any of the required roles. "
                     + "PLATFORM_ADMIN bypasses the organization and role checks.",
             request = AuthorizeRequest.class, authType = AuthType.NONE, defaultResponses = {400}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Authorization decision; check the allowed flag.", schema = AuthorizeResponse.class))
+            responses = @Response(code = 200, description = "Authorization decision; check the allowed flag.", schema = AuthorizeResponseEnvelope.class))
     public AuthorizeResponse authorize(@Valid @RequestBody AuthorizeRequest request) {
         return authService.authorize(request);
     }

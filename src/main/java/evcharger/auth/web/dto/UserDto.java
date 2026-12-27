@@ -1,6 +1,7 @@
 package evcharger.auth.web.dto;
 
 import code.document.annotation.Doc;
+import evcharger.auth.web.ApiResponse;
 import evcharger.enums.auth.UserAccountStatus;
 import evcharger.enums.common.CustomerSegment;
 import evcharger.enums.common.RecordStatus;
@@ -14,12 +15,44 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
 public final class UserDto {
     private UserDto() {
     }
+
+    /**
+     * Literal example for "List vehicles": the schema-reflection generator wraps a nested
+     * record that itself has a List field (like VehicleListResponse) in an extra array when it
+     * appears as another record's field (here, VehicleListEnvelope.payload); a literal example
+     * takes priority over that and avoids it.
+     */
+    public static final String VEHICLE_LIST_EXAMPLE = """
+            {
+              "payload": {
+                "vehicle": [
+                  {
+                    "id": "01a29d48-0778-7475-b5ae-8a8c0e9cb6e1",
+                    "registrationNumber": "KA01AB1234",
+                    "vin": "MA1ZZW12AZ1234567",
+                    "make": "Tata",
+                    "model": "Nexon EV",
+                    "batteryCapacityKwh": 40.5,
+                    "connectorTypeId": null,
+                    "isDefault": true,
+                    "status": "ACTIVE"
+                  }
+                ],
+                "totalCount": 1
+              },
+              "responseStatus": {
+                "statusCode": "200",
+                "statusDesc": "Success",
+                "statusDetails": []
+              }
+            }""";
 
     @Doc(name = "RegisterRequest", description = "Driver self-registration.")
     public record RegisterRequest(
@@ -77,6 +110,15 @@ public final class UserDto {
             Instant lastLoginAt) {
     }
 
+    /** Documents the full {@code {payload, responseStatus}} envelope for this endpoint; never constructed. */
+    @Doc(name = "UserResponseEnvelope", description = "Envelope wrapping a UserResponse.")
+    public record UserResponseEnvelope(
+            @Doc(description = "The user profile.")
+            UserResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
     @Doc(name = "VehicleRequest", description = "Vehicle of the signed-in user.")
     public record VehicleRequest(
             @Doc(required = true, nullable = false, lengthMax = 20, description = "Registration number.", example = "KA01AB1234")
@@ -121,5 +163,32 @@ public final class UserDto {
                     v.getBatteryCapacityKwh(), v.getConnectorTypeId(), Boolean.TRUE.equals(v.getIsDefault()),
                     v.getStatus());
         }
+    }
+
+    /** Documents the full {@code {payload, responseStatus}} envelope for single-vehicle endpoints; never constructed. */
+    @Doc(name = "VehicleResponseEnvelope", description = "Envelope wrapping a VehicleResponse.")
+    public record VehicleResponseEnvelope(
+            @Doc(description = "The vehicle.")
+            VehicleResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
+    /** Documents the envelope the response advice builds for {@code List<VehicleResponse>}; never constructed. */
+    @Doc(name = "VehicleListResponse", description = "The signed-in user's vehicles.")
+    public record VehicleListResponse(
+            @Doc(description = "Total number of vehicles.")
+            long totalCount,
+            @Doc(description = "Vehicles.")
+            List<VehicleResponse> vehicle) {
+    }
+
+    /** Documents the full {@code {payload, responseStatus}} envelope for the vehicle list endpoint; never constructed. */
+    @Doc(name = "VehicleListEnvelope", description = "Envelope wrapping the signed-in user's vehicles.")
+    public record VehicleListEnvelope(
+            @Doc(description = "Vehicles and the total count.")
+            VehicleListResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
     }
 }

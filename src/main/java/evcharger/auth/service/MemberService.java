@@ -94,7 +94,7 @@ public class MemberService {
         List<MemberResponse> content = page.getContent().stream()
                 .map(m -> toResponse(m, rolesByMember.getOrDefault(m.getId(), Set.of())))
                 .toList();
-        return new PageResponse<>(content, page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages());
+        return new PageResponse<>(content, page.getTotalElements());
     }
 
     @Transactional(readOnly = true)

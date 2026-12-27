@@ -3,6 +3,7 @@ package evcharger.auth.security;
 import com.nimbusds.jose.jwk.JWKSet;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import evcharger.auth.config.AuthProperties;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -23,11 +24,15 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.oauth2.server.resource.web.access.BearerTokenAccessDeniedHandler;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import java.io.IOException;
 import java.util.List;
 
 @Configuration
@@ -35,6 +40,14 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+        var authenticationEntryPoint = new BearerTokenAuthenticationEntryPoint();
+        var accessDeniedHandler = new BearerTokenAccessDeniedHandler();
+        AuthenticationEntryPoint apiAuthenticationEntryPoint = (request, response, ex) -> {
+            authenticationEntryPoint.commence(request, response, ex);
+            if (request.getRequestURI().startsWith(request.getContextPath() + "/api/")) {
+                writeSecurityError(response, "401", "Unauthorized", "Authentication required");
+            }
+        };
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
@@ -54,8 +67,27 @@ public class SecurityConfig {
                                 "/api/v1/auth/hub-access",
                                 "/api/v1/auth/authorize").permitAll()
                         .anyRequest().authenticated())
-                .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
+                .exceptionHandling(errors -> errors
+                        .authenticationEntryPoint(apiAuthenticationEntryPoint)
+                        .accessDeniedHandler((request, response, ex) -> {
+                            accessDeniedHandler.handle(request, response, ex);
+                            if (request.getRequestURI().startsWith(request.getContextPath() + "/api/")) {
+                                writeSecurityError(response, "403", "Forbidden", "Access denied");
+                            }
+                        }))
+                .oauth2ResourceServer(oauth -> oauth
+                        .authenticationEntryPoint(apiAuthenticationEntryPoint)
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())));
         return http.build();
+    }
+
+    private static void writeSecurityError(HttpServletResponse response,
+                                           String code, String description, String message) throws IOException {
+        response.setContentType("application/json");
+        response.setCharacterEncoding("UTF-8");
+        response.getWriter().write("{\"responseStatus\":{\"statusCode\":\"" + code
+                + "\",\"statusDesc\":\"" + description + "\",\"statusDetails\":[{\"message\":\""
+                + message + "\"}]}}");
     }
 
     @Bean

@@ -6,6 +6,7 @@ import code.document.annotation.RestProp;
 import evcharger.auth.security.CurrentUser;
 import evcharger.auth.service.ClientService;
 import evcharger.auth.web.dto.ClientDto.*;
+import static evcharger.auth.web.dto.ClientDto.CLIENT_LIST_EXAMPLE;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -30,7 +31,7 @@ public class ClientController {
             description = "Registers an application with the auth server (platform admin only). "
                     + "A SERVICE client returns its clientSecret once; it cannot be retrieved later.",
             request = RegisterClientRequest.class, defaultResponses = {400, 401, 403, 409}, since = "0.1.0",
-            responses = @Response(code = 201, description = "Client registered.", schema = ClientResponse.class))
+            responses = @Response(code = 201, description = "Client registered.", schema = ClientResponseEnvelope.class))
     public ClientResponse register(@Valid @RequestBody RegisterClientRequest request, @AuthenticationPrincipal Jwt jwt) {
         return clients.register(request, CurrentUser.from(jwt));
     }
@@ -39,7 +40,8 @@ public class ClientController {
     @APIDoc(reqCode = "CLIENT-002", name = "List clients",
             description = "Lists all registered applications (platform admin only).",
             defaultResponses = {401, 403}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Registered clients.", schema = ClientResponse.class))
+            responses = @Response(code = 200, description = "Registered clients.", schema = ClientListEnvelope.class,
+                    example = CLIENT_LIST_EXAMPLE))
     public List<ClientResponse> list(@AuthenticationPrincipal Jwt jwt) {
         return clients.list(CurrentUser.from(jwt));
     }
@@ -49,7 +51,7 @@ public class ClientController {
             description = "Generates a new secret for a SERVICE client (platform admin only). The new secret is returned once.",
             pathVariables = @RestProp(name = "clientId", type = "String", description = "Client id."),
             defaultResponses = {401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Secret rotated.", schema = ClientResponse.class))
+            responses = @Response(code = 200, description = "Secret rotated.", schema = ClientResponseEnvelope.class))
     public ClientResponse rotateSecret(@PathVariable String clientId, @AuthenticationPrincipal Jwt jwt) {
         return clients.rotateSecret(clientId, CurrentUser.from(jwt));
     }
@@ -60,7 +62,7 @@ public class ClientController {
             request = ClientStatusRequest.class,
             pathVariables = @RestProp(name = "clientId", type = "String", description = "Client id."),
             defaultResponses = {400, 401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Status updated.", schema = ClientResponse.class))
+            responses = @Response(code = 200, description = "Status updated.", schema = ClientResponseEnvelope.class))
     public ClientResponse setStatus(@PathVariable String clientId, @Valid @RequestBody ClientStatusRequest request,
                                     @AuthenticationPrincipal Jwt jwt) {
         return clients.setStatus(clientId, request.status(), CurrentUser.from(jwt));

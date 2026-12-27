@@ -7,6 +7,7 @@ import code.document.impl.DocumentResource;
 import evcharger.auth.web.AuthController;
 import evcharger.auth.web.ClientController;
 import evcharger.auth.web.JwksController;
+import evcharger.auth.web.ApiResponse;
 import evcharger.auth.web.OrganizationController;
 import evcharger.auth.web.UserController;
 import evcharger.auth.web.dto.AuthDto;
@@ -79,6 +80,8 @@ public class ApiDocConfig {
         for (Class<?> holder : List.of(AuthDto.class, ClientDto.class, HubScopeDto.class, OrgDto.class, UserDto.class)) {
             classes.addAll(List.of(holder.getDeclaredClasses()));
         }
+        classes.add(ApiResponse.Status.class);
+        classes.add(ApiResponse.Detail.class);
         return classes;
     }
 }

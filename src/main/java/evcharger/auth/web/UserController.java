@@ -7,6 +7,7 @@ import evcharger.auth.security.CurrentUser;
 import evcharger.auth.service.UserService;
 import evcharger.auth.service.VehicleService;
 import evcharger.auth.web.dto.UserDto.*;
+import static evcharger.auth.web.dto.UserDto.VEHICLE_LIST_EXAMPLE;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -32,7 +33,7 @@ public class UserController {
     @APIDoc(reqCode = "USER-001", name = "Get profile",
             description = "Returns the profile of the signed-in user. Needs a user token, not a service token.",
             defaultResponses = {401, 403}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The user profile.", schema = UserResponse.class))
+            responses = @Response(code = 200, description = "The user profile.", schema = UserResponseEnvelope.class))
     public UserResponse me(@AuthenticationPrincipal Jwt jwt) {
         return users.me(CurrentUser.from(jwt).requireUserId());
     }
@@ -41,7 +42,7 @@ public class UserController {
     @APIDoc(reqCode = "USER-002", name = "Update profile",
             description = "Updates the name and phone of the signed-in user; omitted fields are left unchanged.",
             request = UpdateProfileRequest.class, defaultResponses = {400, 401, 403}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The updated profile.", schema = UserResponse.class))
+            responses = @Response(code = 200, description = "The updated profile.", schema = UserResponseEnvelope.class))
     public UserResponse updateProfile(@Valid @RequestBody UpdateProfileRequest request, @AuthenticationPrincipal Jwt jwt) {
         return users.updateProfile(CurrentUser.from(jwt).requireUserId(), request);
     }
@@ -60,7 +61,8 @@ public class UserController {
     @APIDoc(reqCode = "USER-004", name = "List vehicles",
             description = "Lists the vehicles of the signed-in user.",
             defaultResponses = {401, 403}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The user's vehicles.", schema = VehicleResponse.class))
+            responses = @Response(code = 200, description = "The user's vehicles.", schema = VehicleListEnvelope.class,
+                    example = VEHICLE_LIST_EXAMPLE))
     public List<VehicleResponse> listVehicles(@AuthenticationPrincipal Jwt jwt) {
         return vehicles.list(CurrentUser.from(jwt).requireUserId());
     }
@@ -70,7 +72,7 @@ public class UserController {
     @APIDoc(reqCode = "USER-005", name = "Add vehicle",
             description = "Adds a vehicle to the signed-in user.",
             request = VehicleRequest.class, defaultResponses = {400, 401, 403, 409}, since = "0.1.0",
-            responses = @Response(code = 201, description = "Vehicle added.", schema = VehicleResponse.class))
+            responses = @Response(code = 201, description = "Vehicle added.", schema = VehicleResponseEnvelope.class))
     public VehicleResponse addVehicle(@Valid @RequestBody VehicleRequest request, @AuthenticationPrincipal Jwt jwt) {
         return vehicles.create(CurrentUser.from(jwt).requireUserId(), request);
     }
@@ -80,7 +82,7 @@ public class UserController {
             description = "Returns a vehicle of the signed-in user.",
             pathVariables = @RestProp(name = "vehicleId", type = "UUID", description = "Vehicle id."),
             defaultResponses = {401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The vehicle.", schema = VehicleResponse.class))
+            responses = @Response(code = 200, description = "The vehicle.", schema = VehicleResponseEnvelope.class))
     public VehicleResponse getVehicle(@PathVariable UUID vehicleId, @AuthenticationPrincipal Jwt jwt) {
         return vehicles.get(CurrentUser.from(jwt).requireUserId(), vehicleId);
     }
@@ -91,7 +93,7 @@ public class UserController {
             request = VehicleRequest.class,
             pathVariables = @RestProp(name = "vehicleId", type = "UUID", description = "Vehicle id."),
             defaultResponses = {400, 401, 403, 404, 409}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The updated vehicle.", schema = VehicleResponse.class))
+            responses = @Response(code = 200, description = "The updated vehicle.", schema = VehicleResponseEnvelope.class))
     public VehicleResponse updateVehicle(@PathVariable UUID vehicleId, @Valid @RequestBody VehicleRequest request,
                                          @AuthenticationPrincipal Jwt jwt) {
         return vehicles.update(CurrentUser.from(jwt).requireUserId(), vehicleId, request);

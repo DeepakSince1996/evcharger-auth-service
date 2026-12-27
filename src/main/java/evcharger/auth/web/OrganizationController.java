@@ -8,7 +8,10 @@ import evcharger.auth.service.MemberService;
 import evcharger.auth.service.HubScopeService;
 import evcharger.auth.service.OrganizationService;
 import evcharger.auth.web.dto.OrgDto.*;
+import static evcharger.auth.web.dto.OrgDto.ORGANIZATION_LIST_EXAMPLE;
+import static evcharger.auth.web.dto.OrgDto.MEMBER_LIST_EXAMPLE;
 import evcharger.auth.web.dto.HubScopeDto.HubScope;
+import evcharger.auth.web.dto.HubScopeDto.HubScopeEnvelope;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -38,7 +41,7 @@ public class OrganizationController {
     @APIDoc(reqCode = "ORG-012", name = "Set member hub scope",
             description = "Replaces assigned hub and group identifiers for a member. Organization administrators only.",
             request = HubScope.class, defaultResponses = {400, 401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Updated scope.", schema = HubScope.class))
+            responses = @Response(code = 200, description = "Updated scope.", schema = HubScopeEnvelope.class))
     public HubScope setHubScope(@PathVariable UUID orgId, @PathVariable UUID memberId,
                                 @Valid @RequestBody HubScope scope, @AuthenticationPrincipal Jwt jwt) {
         return hubScopes.replace(jwt.getTokenValue(), orgId, memberId, scope);
@@ -48,7 +51,7 @@ public class OrganizationController {
     @APIDoc(reqCode = "ORG-013", name = "Get member hub scope",
             description = "Returns a member's assigned hub and group identifiers. Organization administrators only.",
             defaultResponses = {401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Assigned scope.", schema = HubScope.class))
+            responses = @Response(code = 200, description = "Assigned scope.", schema = HubScopeEnvelope.class))
     public HubScope getHubScope(@PathVariable UUID orgId, @PathVariable UUID memberId,
                                 @AuthenticationPrincipal Jwt jwt) {
         return hubScopes.get(jwt.getTokenValue(), orgId, memberId);
@@ -60,7 +63,7 @@ public class OrganizationController {
     @APIDoc(reqCode = "ORG-001", name = "Onboard organization",
             description = "Onboards an organization together with its first ADMIN member (platform admin only).",
             request = OnboardOrganizationRequest.class, defaultResponses = {400, 401, 403, 409}, since = "0.1.0",
-            responses = @Response(code = 201, description = "Organization onboarded.", schema = OnboardResponse.class))
+            responses = @Response(code = 201, description = "Organization onboarded.", schema = OnboardResponseEnvelope.class))
     public OnboardResponse onboard(@Valid @RequestBody OnboardOrganizationRequest request, @AuthenticationPrincipal Jwt jwt) {
         return organizations.onboard(request, CurrentUser.from(jwt));
     }
@@ -72,7 +75,8 @@ public class OrganizationController {
                     @RestProp(name = "page", type = "int", required = false, description = "Zero-based page index (default 0)."),
                     @RestProp(name = "size", type = "int", required = false, description = "Page size, 1-100 (default 20).")},
             defaultResponses = {401, 403}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Page of organizations.", schema = PageResponse.class))
+            responses = @Response(code = 200, description = "Page of organizations.", schema = OrganizationListEnvelope.class,
+                    example = ORGANIZATION_LIST_EXAMPLE))
     public PageResponse<OrganizationResponse> list(@RequestParam(defaultValue = "0") int page,
                                                    @RequestParam(defaultValue = "20") int size,
                                                    @AuthenticationPrincipal Jwt jwt) {
@@ -84,7 +88,7 @@ public class OrganizationController {
             description = "Returns an organization (platform admin or a member of that organization).",
             pathVariables = @RestProp(name = "orgId", type = "UUID", description = "Organization id."),
             defaultResponses = {401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The organization.", schema = OrganizationResponse.class))
+            responses = @Response(code = 200, description = "The organization.", schema = OrganizationResponseEnvelope.class))
     public OrganizationResponse get(@PathVariable UUID orgId, @AuthenticationPrincipal Jwt jwt) {
         return organizations.get(orgId, CurrentUser.from(jwt));
     }
@@ -95,7 +99,7 @@ public class OrganizationController {
             request = UpdateOrganizationRequest.class,
             pathVariables = @RestProp(name = "orgId", type = "UUID", description = "Organization id."),
             defaultResponses = {400, 401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The updated organization.", schema = OrganizationResponse.class))
+            responses = @Response(code = 200, description = "The updated organization.", schema = OrganizationResponseEnvelope.class))
     public OrganizationResponse update(@PathVariable UUID orgId, @Valid @RequestBody UpdateOrganizationRequest request,
                                        @AuthenticationPrincipal Jwt jwt) {
         return organizations.update(orgId, request, CurrentUser.from(jwt));
@@ -107,7 +111,7 @@ public class OrganizationController {
             request = OrganizationStatusRequest.class,
             pathVariables = @RestProp(name = "orgId", type = "UUID", description = "Organization id."),
             defaultResponses = {400, 401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The updated organization.", schema = OrganizationResponse.class))
+            responses = @Response(code = 200, description = "The updated organization.", schema = OrganizationResponseEnvelope.class))
     public OrganizationResponse setStatus(@PathVariable UUID orgId, @Valid @RequestBody OrganizationStatusRequest request,
                                           @AuthenticationPrincipal Jwt jwt) {
         return organizations.setStatus(orgId, request.status(), CurrentUser.from(jwt));
@@ -121,7 +125,7 @@ public class OrganizationController {
             request = AddMemberRequest.class,
             pathVariables = @RestProp(name = "orgId", type = "UUID", description = "Organization id."),
             defaultResponses = {400, 401, 403, 404, 409}, since = "0.1.0",
-            responses = @Response(code = 201, description = "Member added.", schema = MemberResponse.class))
+            responses = @Response(code = 201, description = "Member added.", schema = MemberResponseEnvelope.class))
     public MemberResponse addMember(@PathVariable UUID orgId, @Valid @RequestBody AddMemberRequest request,
                                     @AuthenticationPrincipal Jwt jwt) {
         return members.add(orgId, request, CurrentUser.from(jwt));
@@ -135,7 +139,8 @@ public class OrganizationController {
                     @RestProp(name = "page", type = "int", required = false, description = "Zero-based page index (default 0)."),
                     @RestProp(name = "size", type = "int", required = false, description = "Page size, 1-100 (default 20).")},
             defaultResponses = {401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "Page of members.", schema = PageResponse.class))
+            responses = @Response(code = 200, description = "Page of members.", schema = MemberListEnvelope.class,
+                    example = MEMBER_LIST_EXAMPLE))
     public PageResponse<MemberResponse> listMembers(@PathVariable UUID orgId,
                                                     @RequestParam(defaultValue = "0") int page,
                                                     @RequestParam(defaultValue = "20") int size,
@@ -150,7 +155,7 @@ public class OrganizationController {
                     @RestProp(name = "orgId", type = "UUID", description = "Organization id."),
                     @RestProp(name = "memberId", type = "UUID", description = "Membership id.")},
             defaultResponses = {401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The member.", schema = MemberResponse.class))
+            responses = @Response(code = 200, description = "The member.", schema = MemberResponseEnvelope.class))
     public MemberResponse getMember(@PathVariable UUID orgId, @PathVariable UUID memberId,
                                     @AuthenticationPrincipal Jwt jwt) {
         return members.get(orgId, memberId, CurrentUser.from(jwt));
@@ -164,7 +169,7 @@ public class OrganizationController {
                     @RestProp(name = "orgId", type = "UUID", description = "Organization id."),
                     @RestProp(name = "memberId", type = "UUID", description = "Membership id.")},
             defaultResponses = {400, 401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The updated member.", schema = MemberResponse.class))
+            responses = @Response(code = 200, description = "The updated member.", schema = MemberResponseEnvelope.class))
     public MemberResponse updateMember(@PathVariable UUID orgId, @PathVariable UUID memberId,
                                        @Valid @RequestBody UpdateMemberRequest request,
                                        @AuthenticationPrincipal Jwt jwt) {
@@ -192,7 +197,7 @@ public class OrganizationController {
                     @RestProp(name = "orgId", type = "UUID", description = "Organization id."),
                     @RestProp(name = "memberId", type = "UUID", description = "Membership id.")},
             defaultResponses = {401, 403, 404}, since = "0.1.0",
-            responses = @Response(code = 200, description = "The member with a temporaryPassword.", schema = MemberResponse.class))
+            responses = @Response(code = 200, description = "The member with a temporaryPassword.", schema = MemberResponseEnvelope.class))
     public MemberResponse resetPassword(@PathVariable UUID orgId, @PathVariable UUID memberId,
                                         @AuthenticationPrincipal Jwt jwt) {
         return members.resetPassword(orgId, memberId, CurrentUser.from(jwt));

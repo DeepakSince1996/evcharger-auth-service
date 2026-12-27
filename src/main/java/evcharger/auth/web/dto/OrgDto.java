@@ -1,6 +1,7 @@
 package evcharger.auth.web.dto;
 
 import code.document.annotation.Doc;
+import evcharger.auth.web.ApiResponse;
 import evcharger.enums.auth.OrgMembershipStatus;
 import evcharger.enums.auth.OrgStatus;
 import evcharger.enums.auth.UserRole;
@@ -23,6 +24,69 @@ public final class OrgDto {
     }
 
     public static final String PHONE_PATTERN = "^\\+?[0-9]{7,15}$";
+
+    /** Literal example for "List organizations"; see UserDto.VEHICLE_LIST_EXAMPLE for why this bypasses schema reflection. */
+    public static final String ORGANIZATION_LIST_EXAMPLE = """
+            {
+              "payload": {
+                "organization": [
+                  {
+                    "id": "01a29d48-0778-7475-b5ae-8a8c0e9cb6e1",
+                    "orgCode": "ACME",
+                    "legalName": "Acme Energy Pvt Ltd",
+                    "displayName": "Acme",
+                    "status": "ACTIVE",
+                    "supportEmail": "acme@gmail.com",
+                    "supportPhone": "9765826146",
+                    "billingEmail": "acme@gmail.com",
+                    "createdAt": "2026-12-22T10:24:33.144243Z"
+                  },
+                  {
+                    "id": "01a29d44-50a9-7eeb-aa8b-3ccce8a4289d",
+                    "orgCode": "EVPLATFORM",
+                    "legalName": "EV Platform",
+                    "displayName": "EV Platform",
+                    "status": "ACTIVE",
+                    "supportEmail": null,
+                    "supportPhone": null,
+                    "billingEmail": null,
+                    "createdAt": "2026-12-22T10:20:29.737526Z"
+                  }
+                ],
+                "totalCount": 2
+              },
+              "responseStatus": {
+                "statusCode": "200",
+                "statusDesc": "Success",
+                "statusDetails": []
+              }
+            }""";
+
+    /** Literal example for "List members"; see UserDto.VEHICLE_LIST_EXAMPLE for why this bypasses schema reflection. */
+    public static final String MEMBER_LIST_EXAMPLE = """
+            {
+              "payload": {
+                "member": [
+                  {
+                    "id": "01a29d48-0778-7475-b5ae-8a8c0e9cb6e1",
+                    "userId": "01a29d48-0778-7475-b5ae-8a8c0e9cb6e2",
+                    "fullName": "Mohan Manager",
+                    "email": "mohan@acme.test",
+                    "phone": "+919876543210",
+                    "status": "ACTIVE",
+                    "title": "Operations Head",
+                    "roles": ["HUB_MANAGER"],
+                    "temporaryPassword": null
+                  }
+                ],
+                "totalCount": 1
+              },
+              "responseStatus": {
+                "statusCode": "200",
+                "statusDesc": "Success",
+                "statusDetails": []
+              }
+            }""";
 
     @Doc(name = "AccountRequest", description = "Person to create as a member of an organization.")
     public record AccountRequest(
@@ -105,6 +169,33 @@ public final class OrgDto {
         }
     }
 
+    /** Documents the full {@code {payload, responseStatus}} envelope for single-organization endpoints; never constructed. */
+    @Doc(name = "OrganizationResponseEnvelope", description = "Envelope wrapping an OrganizationResponse.")
+    public record OrganizationResponseEnvelope(
+            @Doc(description = "The organization.")
+            OrganizationResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
+    /** Documents the envelope the response advice builds for a page of organizations; never constructed. */
+    @Doc(name = "OrganizationListResponse", description = "A page of organizations.")
+    public record OrganizationListResponse(
+            @Doc(description = "Organizations.")
+            List<OrganizationResponse> organization,
+            @Doc(description = "Total number of organizations matching the request.")
+            long totalCount) {
+    }
+
+    /** Documents the full {@code {payload, responseStatus}} envelope for the organization list endpoint; never constructed. */
+    @Doc(name = "OrganizationListEnvelope", description = "Envelope wrapping a page of organizations.")
+    public record OrganizationListEnvelope(
+            @Doc(description = "Organizations and the total count.")
+            OrganizationListResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
     @Doc(name = "AddMemberRequest", description = "Person to add to an organization with at least one role.")
     public record AddMemberRequest(
             @Doc(required = true, nullable = false, lengthMax = 150, description = "Full name.", example = "Mohan Manager")
@@ -159,6 +250,33 @@ public final class OrgDto {
         }
     }
 
+    /** Documents the full {@code {payload, responseStatus}} envelope for single-member endpoints; never constructed. */
+    @Doc(name = "MemberResponseEnvelope", description = "Envelope wrapping a MemberResponse.")
+    public record MemberResponseEnvelope(
+            @Doc(description = "The member.")
+            MemberResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
+    /** Documents the envelope the response advice builds for a page of members; never constructed. */
+    @Doc(name = "MemberListResponse", description = "A page of members.")
+    public record MemberListResponse(
+            @Doc(description = "Members.")
+            List<MemberResponse> member,
+            @Doc(description = "Total number of members matching the request.")
+            long totalCount) {
+    }
+
+    /** Documents the full {@code {payload, responseStatus}} envelope for the member list endpoint; never constructed. */
+    @Doc(name = "MemberListEnvelope", description = "Envelope wrapping a page of members.")
+    public record MemberListEnvelope(
+            @Doc(description = "Members and the total count.")
+            MemberListResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
     @Doc(name = "OnboardResponse", description = "Onboarded organization and its first admin.")
     public record OnboardResponse(
             @Doc(description = "The created organization.")
@@ -167,17 +285,20 @@ public final class OrgDto {
             MemberResponse admin) {
     }
 
+    /** Documents the full {@code {payload, responseStatus}} envelope for the onboard-organization endpoint; never constructed. */
+    @Doc(name = "OnboardResponseEnvelope", description = "Envelope wrapping an OnboardResponse.")
+    public record OnboardResponseEnvelope(
+            @Doc(description = "The onboarded organization and its first admin.")
+            OnboardResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
     @Doc(name = "PageResponse", description = "One page of results.")
     public record PageResponse<T>(
             @Doc(description = "Items of this page.")
             List<T> content,
-            @Doc(description = "Zero-based page index.")
-            int page,
-            @Doc(description = "Requested page size.")
-            int size,
-            @Doc(description = "Total number of items.")
-            long totalElements,
-            @Doc(description = "Total number of pages.")
-            int totalPages) {
+            @Doc(description = "Total number of items matching the request.")
+            long totalElements) {
     }
 }

@@ -1,6 +1,7 @@
 package evcharger.auth.web.dto;
 
 import code.document.annotation.Doc;
+import evcharger.auth.web.ApiResponse;
 import jakarta.validation.constraints.NotBlank;
 
 import java.time.Instant;
@@ -55,6 +56,15 @@ public final class AuthDto {
             String scope) {
     }
 
+    /** Documents the full {@code {payload, responseStatus}} envelope for token-issuing endpoints; never constructed. */
+    @Doc(name = "TokenResponseEnvelope", description = "Envelope wrapping an issued token pair.")
+    public record TokenResponseEnvelope(
+            @Doc(description = "The issued tokens.")
+            TokenResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
     @Doc(name = "ValidateRequest", description = "Token to authenticate.")
     public record ValidateRequest(
             @Doc(required = true, nullable = false, description = "Access token to validate.")
@@ -95,6 +105,15 @@ public final class AuthDto {
         }
     }
 
+    /** Documents the full {@code {payload, responseStatus}} envelope for the validate-token endpoint; never constructed. */
+    @Doc(name = "TokenInfoEnvelope", description = "Envelope wrapping a TokenInfo.")
+    public record TokenInfoEnvelope(
+            @Doc(description = "The live authentication result.")
+            TokenInfo payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
     /**
      * @param organizationId organization the caller wants to act on; null when not org-scoped
      * @param requiredRoles  any one of these roles grants access; empty means no role requirement
@@ -121,5 +140,14 @@ public final class AuthDto {
             UUID organizationId,
             @Doc(description = "Roles held by the caller.")
             Set<String> roles) {
+    }
+
+    /** Documents the full {@code {payload, responseStatus}} envelope for the authorize endpoint; never constructed. */
+    @Doc(name = "AuthorizeResponseEnvelope", description = "Envelope wrapping an AuthorizeResponse.")
+    public record AuthorizeResponseEnvelope(
+            @Doc(description = "The authorization decision.")
+            AuthorizeResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
     }
 }

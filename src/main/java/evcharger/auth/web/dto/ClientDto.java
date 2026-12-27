@@ -2,6 +2,7 @@ package evcharger.auth.web.dto;
 
 import code.document.annotation.Doc;
 import evcharger.auth.domain.ClientType;
+import evcharger.auth.web.ApiResponse;
 import evcharger.auth.domain.RegisteredClient;
 import evcharger.enums.common.RecordStatus;
 import jakarta.validation.constraints.NotBlank;
@@ -14,6 +15,30 @@ import java.util.List;
 public final class ClientDto {
     private ClientDto() {
     }
+
+    /** Literal example for "List clients"; see UserDto.VEHICLE_LIST_EXAMPLE for why this bypasses schema reflection. */
+    public static final String CLIENT_LIST_EXAMPLE = """
+            {
+              "payload": {
+                "client": [
+                  {
+                    "clientId": "hub-service",
+                    "name": "Hub Service",
+                    "description": "Back-end service for hub operations.",
+                    "clientType": "SERVICE",
+                    "scopes": ["hub.read"],
+                    "status": "ACTIVE",
+                    "clientSecret": null
+                  }
+                ],
+                "totalCount": 1
+              },
+              "responseStatus": {
+                "statusCode": "200",
+                "statusDesc": "Success",
+                "statusDetails": []
+              }
+            }""";
 
     @Doc(name = "RegisterClientRequest", description = "Application to register with the auth server.")
     public record RegisterClientRequest(
@@ -62,5 +87,32 @@ public final class ClientDto {
             return new ClientResponse(c.getClientId(), c.getName(), c.getDescription(), c.getClientType(),
                     scopes, c.getStatus(), clientSecret);
         }
+    }
+
+    /** Documents the full {@code {payload, responseStatus}} envelope for single-client endpoints; never constructed. */
+    @Doc(name = "ClientResponseEnvelope", description = "Envelope wrapping a ClientResponse.")
+    public record ClientResponseEnvelope(
+            @Doc(description = "The client.")
+            ClientResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
+    }
+
+    /** Documents the envelope the response advice builds for {@code List<ClientResponse>}; never constructed. */
+    @Doc(name = "ClientListResponse", description = "Registered applications.")
+    public record ClientListResponse(
+            @Doc(description = "Clients.")
+            List<ClientResponse> client,
+            @Doc(description = "Total number of clients.")
+            long totalCount) {
+    }
+
+    /** Documents the full {@code {payload, responseStatus}} envelope for the client list endpoint; never constructed. */
+    @Doc(name = "ClientListEnvelope", description = "Envelope wrapping registered applications.")
+    public record ClientListEnvelope(
+            @Doc(description = "Clients and the total count.")
+            ClientListResponse payload,
+            @Doc(description = "Outcome of the call.")
+            ApiResponse.Status responseStatus) {
     }
 }

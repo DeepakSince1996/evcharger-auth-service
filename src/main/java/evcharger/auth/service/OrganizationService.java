@@ -71,7 +71,7 @@ public class OrganizationService {
         actor.requirePlatformAdmin();
         Page<Organization> page = organizations.findAll(pageable);
         return new PageResponse<>(page.getContent().stream().map(OrganizationResponse::from).toList(),
-                page.getNumber(), page.getSize(), page.getTotalElements(), page.getTotalPages());
+                page.getTotalElements());
     }
 
     @Transactional(readOnly = true)
