@@ -54,8 +54,9 @@ public class MemberService {
 
     @Transactional
     public MemberResponse add(UUID orgId, AddMemberRequest request, CurrentUser actor) {
-        actor.requireOrgAdmin(orgId);
-        Organization org = organizations.findById(orgId).orElseThrow(() -> ApiException.notFound("Organization"));
+        requireOrgAdminClaim(actor, orgId);
+        Organization org = requireOrganization(orgId);
+        actor.requireOrgAdmin(orgId, org.getPlatform().getId());
         if (org.getStatus() != OrgStatus.ACTIVE) {
             throw ApiException.conflict("ORGANIZATION_NOT_ACTIVE", "Members can only be added to an active organization");
         }
@@ -84,8 +85,9 @@ public class MemberService {
 
     @Transactional(readOnly = true)
     public PageResponse<MemberResponse> list(UUID orgId, Pageable pageable, CurrentUser actor) {
-        actor.requireOrgReader(orgId);
-        requireOrganization(orgId);
+        requireOrgReaderClaim(actor, orgId);
+        Organization org = requireOrganization(orgId);
+        actor.requireOrgReader(orgId, org.getPlatform().getId());
         Page<OrgMember> page = members.findByOrganization(orgId, OrgMembershipStatus.REMOVED, pageable);
         Map<UUID, Set<UserRole>> rolesByMember = memberRoles
                 .findByMemberIds(page.getContent().stream().map(OrgMember::getId).toList()).stream()
@@ -99,15 +101,17 @@ public class MemberService {
 
     @Transactional(readOnly = true)
     public MemberResponse get(UUID orgId, UUID memberId, CurrentUser actor) {
-        actor.requireOrgReader(orgId);
+        requireOrgReaderClaim(actor, orgId);
         OrgMember member = find(orgId, memberId);
+        actor.requireOrgReader(orgId, member.getOrganization().getPlatform().getId());
         return toResponse(member, currentRoles(member));
     }
 
     @Transactional
     public MemberResponse update(UUID orgId, UUID memberId, UpdateMemberRequest request, CurrentUser actor) {
-        actor.requireOrgAdmin(orgId);
+        requireOrgAdminClaim(actor, orgId);
         OrgMember member = findForUpdate(orgId, memberId);
+        actor.requireOrgAdmin(orgId, member.getOrganization().getPlatform().getId());
         Set<UserRole> currentRoles = currentRoles(member);
         Set<UserRole> newRoles = request.roles() == null ? currentRoles : request.roles();
         OrgMembershipStatus newStatus = request.status() == null ? member.getStatus() : request.status();
@@ -149,8 +153,9 @@ public class MemberService {
 
     @Transactional
     public void remove(UUID orgId, UUID memberId, CurrentUser actor) {
-        actor.requireOrgAdmin(orgId);
+        requireOrgAdminClaim(actor, orgId);
         OrgMember member = findForUpdate(orgId, memberId);
+        actor.requireOrgAdmin(orgId, member.getOrganization().getPlatform().getId());
         Set<UserRole> currentRoles = currentRoles(member);
         ensureAdminRemains(member, currentRoles, Set.of(), OrgMembershipStatus.REMOVED);
         memberRoles.deleteAll(memberRoles.findByMemberId(memberId));
@@ -162,8 +167,9 @@ public class MemberService {
 
     @Transactional
     public MemberResponse resetPassword(UUID orgId, UUID memberId, CurrentUser actor) {
-        actor.requireOrgAdmin(orgId);
+        requireOrgAdminClaim(actor, orgId);
         OrgMember member = find(orgId, memberId);
+        actor.requireOrgAdmin(orgId, member.getOrganization().getPlatform().getId());
         String temporary = provisioner.generatePassword();
         provisioner.setPassword(member.getUser(), temporary);
         return toResponse(member, currentRoles(member)).withTemporaryPassword(temporary);
@@ -207,9 +213,21 @@ public class MemberService {
                 .orElseThrow(() -> ApiException.notFound("Member"));
     }
 
-    private void requireOrganization(UUID orgId) {
-        if (!organizations.existsById(orgId)) {
-            throw ApiException.notFound("Organization");
+    private Organization requireOrganization(UUID orgId) {
+        return organizations.findById(orgId).orElseThrow(() -> ApiException.notFound("Organization"));
+    }
+
+    // Cheap, claims-only rejection before touching the database, so a caller with no possible claim to this
+    // organization (not a platform member, not a service, not this exact org) never learns whether it exists.
+    private void requireOrgReaderClaim(CurrentUser actor, UUID orgId) {
+        if (!actor.isSuperAdmin() && !actor.isPlatformMember() && !actor.isService() && !actor.isOrgMemberOf(orgId)) {
+            throw ApiException.forbidden("FORBIDDEN", "Not a member of this organization");
+        }
+    }
+
+    private void requireOrgAdminClaim(CurrentUser actor, UUID orgId) {
+        if (!actor.isSuperAdmin() && !actor.isPlatformAdmin() && !actor.isOrgAdminOf(orgId)) {
+            throw ApiException.forbidden("FORBIDDEN", "Organization administrator access required");
         }
     }
 

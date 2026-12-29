@@ -93,6 +93,10 @@ public final class AuthDto {
             UUID organizationId,
             @Doc(description = "Code of the organization the user belongs to.")
             String organizationCode,
+            @Doc(description = "Platform (OEM) the user belongs to.")
+            UUID platformId,
+            @Doc(description = "Code of the platform the user belongs to.")
+            String platformCode,
             @Doc(description = "Roles held by the subject.")
             Set<String> roles,
             @Doc(description = "Scopes of a service token.")
@@ -101,7 +105,7 @@ public final class AuthDto {
             Instant expiresAt) {
 
         public static TokenInfo inactive(String reason) {
-            return new TokenInfo(false, reason, null, null, null, null, null, null, null, null, null, null);
+            return new TokenInfo(false, reason, null, null, null, null, null, null, null, null, null, null, null, null);
         }
     }
 
@@ -138,6 +142,8 @@ public final class AuthDto {
             String subject,
             @Doc(description = "Organization of the caller.")
             UUID organizationId,
+            @Doc(description = "Platform (OEM) of the caller.")
+            UUID platformId,
             @Doc(description = "Roles held by the caller.")
             Set<String> roles) {
     }

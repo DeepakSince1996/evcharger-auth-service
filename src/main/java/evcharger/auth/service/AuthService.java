@@ -178,18 +178,18 @@ public class AuthService {
     public AuthorizeResponse authorize(AuthorizeRequest request) {
         TokenInfo info = introspect(request.token(), null);
         if (!info.active()) {
-            return new AuthorizeResponse(false, info.reason(), null, null, Set.of());
+            return new AuthorizeResponse(false, info.reason(), null, null, null, Set.of());
         }
-        boolean platformAdmin = info.roles().contains(Roles.PLATFORM_ADMIN);
+        boolean superAdmin = info.roles().contains(Roles.SUPER_ADMIN);
         String reason = null;
-        if (request.organizationId() != null && !platformAdmin
+        if (request.organizationId() != null && !superAdmin
                 && !request.organizationId().equals(info.organizationId())) {
             reason = "ORGANIZATION_MISMATCH";
-        } else if (request.requiredRoles() != null && !request.requiredRoles().isEmpty() && !platformAdmin
+        } else if (request.requiredRoles() != null && !request.requiredRoles().isEmpty() && !superAdmin
                 && request.requiredRoles().stream().noneMatch(info.roles()::contains)) {
             reason = "INSUFFICIENT_ROLE";
         }
-        return new AuthorizeResponse(reason == null, reason, info.subject(), info.organizationId(), info.roles());
+        return new AuthorizeResponse(reason == null, reason, info.subject(), info.organizationId(), info.platformId(), info.roles());
     }
 
     private TokenInfo introspectClient(Jwt jwt) {
@@ -198,7 +198,7 @@ public class AuthService {
             return TokenInfo.inactive("CLIENT_NOT_ACTIVE");
         }
         return new TokenInfo(true, null, "SERVICE", client.getClientId(), null, client.getName(),
-                client.getClientId(), null, null, Set.of(Roles.SERVICE), client.getScopes(), jwt.getExpiresAt());
+                client.getClientId(), null, null, null, null, Set.of(Roles.SERVICE), client.getScopes(), jwt.getExpiresAt());
     }
 
     private TokenInfo introspectUser(Jwt jwt) {
@@ -214,6 +214,8 @@ public class AuthService {
                 jwt.getClaimAsString(Claims.CLIENT_ID),
                 access.organization() == null ? null : access.organization().getId(),
                 access.organization() == null ? null : access.organization().getOrgCode(),
+                access.platform() == null ? null : access.platform().getId(),
+                access.platform() == null ? null : access.platform().getPlatformCode(),
                 access.roles(), null, jwt.getExpiresAt());
     }
 
@@ -223,6 +225,8 @@ public class AuthService {
                 user.getId(), user.getEmail(), user.getFullName(),
                 access.organization() == null ? null : access.organization().getId(),
                 access.organization() == null ? null : access.organization().getOrgCode(),
+                access.platform() == null ? null : access.platform().getId(),
+                access.platform() == null ? null : access.platform().getPlatformCode(),
                 access.roles(), clientId));
 
         byte[] raw = new byte[32];

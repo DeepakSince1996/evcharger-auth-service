@@ -33,34 +33,46 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class AuthServiceIntegrationTest {
-    private static final String PLATFORM_ADMIN = "root@evcharger.test";
-    private static final String PLATFORM_PASSWORD = "RootPassw0rd!";
+    private static final String SUPER_ADMIN_EMAIL = "root@evcharger.test";
+    private static final String SUPER_ADMIN_PASSWORD = "RootPassw0rd!";
 
     @Autowired
     MockMvc mvc;
 
+    String superAdminToken;
+    String platformId;
     String platformToken;
 
+    /** Logs in as the application super user, then onboards a fresh platform (OEM) and its admin for this test. */
     @BeforeEach
-    void loginPlatformAdmin() throws Exception {
-        platformToken = login(PLATFORM_ADMIN, PLATFORM_PASSWORD, null);
+    void loginSuperAdminAndOnboardPlatform() throws Exception {
+        superAdminToken = login(SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASSWORD, null);
+        String platformAdminEmail = uniqueId("platadmin") + "@oem.test";
+        String platformBody = json(post("/api/v1/platforms").header("Authorization", bearer(superAdminToken)),
+                """
+                {"platformCode":"%s","legalName":"Acme OEM Pvt Ltd","displayName":"Acme OEM",
+                 "admin":{"fullName":"Pat Platform","email":"%s","password":"PatPassw0rd"}}"""
+                        .formatted(uniqueId("OEM").toUpperCase(), platformAdminEmail))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        platformId = JsonPath.read(platformBody, "$.payload.platform.id");
+        platformToken = login(platformAdminEmail, "PatPassw0rd", null);
     }
 
     @Test
     void envelopesSuccessValidationSecurityAndNotFoundResponses() throws Exception {
-        mvc.perform(get("/api/v1/organizations").header("Authorization", bearer(platformToken))
+        mvc.perform(get("/api/v1/organizations").header("Authorization", bearer(superAdminToken))
                         .param("size", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.responseStatus.statusCode").value("200"))
                 .andExpect(jsonPath("$.responseStatus.statusDesc").value("Success"))
-                .andExpect(jsonPath("$.responseStatus.statusDetails.length()").value(0))
-                .andExpect(jsonPath("$.payload.organization.length()").value(1));
-        String page = mvc.perform(get("/api/v1/organizations").header("Authorization", bearer(platformToken))
+                .andExpect(jsonPath("$.responseStatus.statusDetails.length()").value(0));
+        String page = mvc.perform(get("/api/v1/organizations").header("Authorization", bearer(superAdminToken))
                         .param("size", "1"))
                 .andReturn().getResponse().getContentAsString();
         int total = JsonPath.read(page, "$.payload.totalCount");
-        assertThat(total).isGreaterThanOrEqualTo(1);
-        mvc.perform(get("/api/v1/organizations").header("Authorization", bearer(platformToken))
+        assertThat(total).isGreaterThanOrEqualTo(0);
+        mvc.perform(get("/api/v1/organizations").header("Authorization", bearer(superAdminToken))
                         .param("size", "1").param("page", "100000"))
                 .andExpect(jsonPath("$.payload.organization.length()").value(0))
                 .andExpect(jsonPath("$.payload.totalCount").value(total));
@@ -76,19 +88,19 @@ class AuthServiceIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.responseStatus.statusDetails[0].code").value("MALFORMED_REQUEST"));
         mvc.perform(get("/api/v1/organizations/" + UUID.randomUUID())
-                        .header("Authorization", bearer(platformToken)))
+                        .header("Authorization", bearer(superAdminToken)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.payload").doesNotExist())
                 .andExpect(jsonPath("$.responseStatus.statusCode").value("404"))
                 .andExpect(jsonPath("$.responseStatus.statusDesc").value("Not found"))
                 .andExpect(jsonPath("$.responseStatus.statusDetails[0].message").isNotEmpty());
-        mvc.perform(get("/api/v1/organizations/not-a-uuid").header("Authorization", bearer(platformToken)))
+        mvc.perform(get("/api/v1/organizations/not-a-uuid").header("Authorization", bearer(superAdminToken)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.responseStatus.statusDetails[0].field").value("orgId"));
-        mvc.perform(get("/api/v1/no-such-endpoint").header("Authorization", bearer(platformToken)))
+        mvc.perform(get("/api/v1/no-such-endpoint").header("Authorization", bearer(superAdminToken)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.responseStatus.statusCode").value("404"));
-        mvc.perform(delete("/api/v1/organizations").header("Authorization", bearer(platformToken)))
+        mvc.perform(delete("/api/v1/organizations").header("Authorization", bearer(superAdminToken)))
                 .andExpect(status().isMethodNotAllowed())
                 .andExpect(jsonPath("$.responseStatus.statusCode").value("405"));
         mvc.perform(get("/api/v1/organizations"))
@@ -102,7 +114,7 @@ class AuthServiceIntegrationTest {
     @Test
     void onboardsOrganizationAndAuthorizesItsMembers() throws Exception {
         String hubUi = uniqueId("hub-ui");
-        json(post("/api/v1/clients").header("Authorization", bearer(platformToken)),
+        json(post("/api/v1/clients").header("Authorization", bearer(superAdminToken)),
                 """
                 {"clientId":"%s","name":"Hub UI","clientType":"WEB_APP"}""".formatted(hubUi))
                 .andExpect(status().isCreated())
@@ -114,9 +126,9 @@ class AuthServiceIntegrationTest {
         String adminEmail = uniqueId("admin") + "@acme.test";
         String orgBody = json(post("/api/v1/organizations").header("Authorization", bearer(platformToken)),
                 """
-                {"orgCode":"%s","legalName":"Acme Energy Pvt Ltd","displayName":"Acme",
+                {"platformId":"%s","orgCode":"%s","legalName":"Acme Energy Pvt Ltd","displayName":"Acme",
                  "admin":{"fullName":"Alice Admin","email":"%s","password":"AlicePassw0rd"}}"""
-                        .formatted(code, adminEmail))
+                        .formatted(platformId, code, adminEmail))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.payload.organization.orgCode").value(code))
                 .andExpect(jsonPath("$.payload.admin.roles[0]").value("ADMIN"))
@@ -133,13 +145,13 @@ class AuthServiceIntegrationTest {
                 .andExpect(jsonPath("$.payload.active").value(false))
                 .andExpect(jsonPath("$.payload.reason").value("AUDIENCE_MISMATCH"));
 
-        // The org admin may manage members but not onboard organizations.
+        // The org admin may manage members but not onboard organizations, even in their own platform.
         json(post("/api/v1/organizations").header("Authorization", bearer(adminToken)), "{}")
                 .andExpect(status().isBadRequest());
         json(post("/api/v1/organizations").header("Authorization", bearer(adminToken)),
                 """
-                {"orgCode":"NOPE1","legalName":"x","displayName":"x",
-                 "admin":{"fullName":"x","email":"x@x.test"}}""")
+                {"platformId":"%s","orgCode":"NOPE1","legalName":"x","displayName":"x",
+                 "admin":{"fullName":"x","email":"x@x.test"}}""".formatted(platformId))
                 .andExpect(status().isForbidden());
 
         String memberEmail = uniqueId("manager") + "@acme.test";
@@ -199,7 +211,7 @@ class AuthServiceIntegrationTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.responseStatus.statusDetails[0].code").value("LAST_ADMIN"));
 
-        // Suspending the organization blocks everyone in it.
+        // Suspending the organization blocks everyone in it; its own platform's admin may do it.
         json(put("/api/v1/organizations/" + orgId + "/status").header("Authorization", bearer(platformToken)),
                 "{\"status\":\"SUSPENDED\"}").andExpect(status().isOk());
         json(post("/api/v1/auth/validate"), "{\"token\":\"%s\"}".formatted(adminToken))
@@ -207,13 +219,103 @@ class AuthServiceIntegrationTest {
     }
 
     @Test
+    void platformHierarchyScopesOrganizationManagementToItsOwnPlatform() throws Exception {
+        // A second, unrelated platform and its own admin.
+        String otherPlatformAdminEmail = uniqueId("otherplatadmin") + "@other-oem.test";
+        String otherPlatformBody = json(post("/api/v1/platforms").header("Authorization", bearer(superAdminToken)),
+                """
+                {"platformCode":"%s","legalName":"Other OEM Pvt Ltd","displayName":"Other OEM",
+                 "admin":{"fullName":"Oscar Platform","email":"%s","password":"OscarPassw0rd"}}"""
+                        .formatted(uniqueId("OTHER").toUpperCase(), otherPlatformAdminEmail))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        assertThat((String) JsonPath.read(otherPlatformBody, "$.payload.platform.id")).isNotEqualTo(platformId);
+        String otherPlatformToken = login(otherPlatformAdminEmail, "OscarPassw0rd", null);
+
+        // The first platform's organization.
+        String orgCode = uniqueId("SCOPE").toUpperCase();
+        String orgAdminEmail = uniqueId("scopeorgadmin") + "@acme.test";
+        String orgBody = json(post("/api/v1/organizations").header("Authorization", bearer(platformToken)),
+                """
+                {"platformId":"%s","orgCode":"%s","legalName":"Scope Co","displayName":"Scope",
+                 "admin":{"fullName":"Owen Admin","email":"%s","password":"OwenPassw0rd"}}"""
+                        .formatted(platformId, orgCode, orgAdminEmail))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String orgId = JsonPath.read(orgBody, "$.payload.organization.id");
+
+        // The other platform's admin cannot see, update or onboard into this organization's platform.
+        mvc.perform(get("/api/v1/organizations/" + orgId).header("Authorization", bearer(otherPlatformToken)))
+                .andExpect(status().isForbidden());
+        json(patch("/api/v1/organizations/" + orgId).header("Authorization", bearer(otherPlatformToken)),
+                "{\"displayName\":\"Hijacked\"}")
+                .andExpect(status().isForbidden());
+        json(post("/api/v1/organizations").header("Authorization", bearer(otherPlatformToken)),
+                """
+                {"platformId":"%s","orgCode":"NOPE2","legalName":"x","displayName":"x",
+                 "admin":{"fullName":"x","email":"nope2@x.test"}}""".formatted(platformId))
+                .andExpect(status().isForbidden());
+        json(put("/api/v1/organizations/" + orgId + "/status").header("Authorization", bearer(otherPlatformToken)),
+                "{\"status\":\"SUSPENDED\"}")
+                .andExpect(status().isForbidden());
+
+        // The application super user can reach into any platform's organization.
+        mvc.perform(get("/api/v1/organizations/" + orgId).header("Authorization", bearer(superAdminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.orgCode").value(orgCode));
+
+        // The owning platform's own admin may update and read it normally.
+        json(patch("/api/v1/organizations/" + orgId).header("Authorization", bearer(platformToken)),
+                "{\"displayName\":\"Scope Renamed\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.displayName").value("Scope Renamed"));
+
+        // A platform cannot be onboarded, listed in full, or have its status set by anyone but the super user.
+        json(post("/api/v1/platforms").header("Authorization", bearer(platformToken)),
+                """
+                {"platformCode":"NOPE3","legalName":"x","displayName":"x",
+                 "admin":{"fullName":"x","email":"nope3@x.test"}}""")
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/platforms").header("Authorization", bearer(platformToken)))
+                .andExpect(status().isForbidden());
+        json(put("/api/v1/platforms/" + platformId + "/status").header("Authorization", bearer(platformToken)),
+                "{\"status\":\"SUSPENDED\"}")
+                .andExpect(status().isForbidden());
+        // But the platform's own admin may update its profile and manage its own members.
+        json(patch("/api/v1/platforms/" + platformId).header("Authorization", bearer(platformToken)),
+                "{\"displayName\":\"Acme OEM Renamed\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.payload.displayName").value("Acme OEM Renamed"));
+
+        String platformUserEmail = uniqueId("platuser") + "@oem.test";
+        String platformUserBody = json(post("/api/v1/platforms/" + platformId + "/members")
+                        .header("Authorization", bearer(platformToken)),
+                """
+                {"fullName":"Uma User","email":"%s","password":"UmaPassw0rd","roles":["USER"]}"""
+                        .formatted(platformUserEmail))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        assertThat(platformUserBody).contains("\"USER\"");
+        String platformUserToken = login(platformUserEmail, "UmaPassw0rd", null);
+
+        // A platform USER (not just ADMIN) may also onboard organizations for the platform.
+        json(post("/api/v1/organizations").header("Authorization", bearer(platformUserToken)),
+                """
+                {"platformId":"%s","orgCode":"%s","legalName":"User Onboarded Co","displayName":"UOC",
+                 "admin":{"fullName":"Uma Admin","email":"%s","password":"UoAdminPassw0rd"}}"""
+                        .formatted(platformId, uniqueId("UOC").toUpperCase(), uniqueId("uoadmin") + "@uoc.test"))
+                .andExpect(status().isCreated());
+        // But a platform USER may not change the platform's own profile (admin only).
+        json(patch("/api/v1/platforms/" + platformId).header("Authorization", bearer(platformUserToken)),
+                "{\"displayName\":\"Hijacked By User\"}")
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void hubScopeReflectsAssignmentsAndRoleRevocationImmediately() throws Exception {
         String adminEmail = uniqueId("scopeadmin") + "@example.test";
         String orgBody = json(post("/api/v1/organizations").header("Authorization", bearer(platformToken)),
                 """
-                {"orgCode":"%s","legalName":"Test","displayName":"Test",
+                {"platformId":"%s","orgCode":"%s","legalName":"Test","displayName":"Test",
                  "admin":{"fullName":"Admin","email":"%s","password":"AlicePassw0rd"}}"""
-                        .formatted(uniqueId("SC").toUpperCase(), adminEmail))
+                        .formatted(platformId, uniqueId("SC").toUpperCase(), adminEmail))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String org = JsonPath.read(orgBody, "$.payload.organization.id");
         String adminToken = login(adminEmail, "AlicePassw0rd", null);
@@ -255,7 +357,7 @@ class AuthServiceIntegrationTest {
     @Test
     void serviceClientsGetServiceTokensAndHubCanVerifyJwtOffline() throws Exception {
         String clientId = uniqueId("hub-service");
-        String body = json(post("/api/v1/clients").header("Authorization", bearer(platformToken)),
+        String body = json(post("/api/v1/clients").header("Authorization", bearer(superAdminToken)),
                 """
                 {"clientId":"%s","name":"Hub Service","clientType":"SERVICE","scopes":["hub:read","hub:write"]}"""
                         .formatted(clientId))
@@ -292,7 +394,7 @@ class AuthServiceIntegrationTest {
         assertThat(jwt.verify(new RSASSAVerifier((RSAKey) jwk))).isTrue();
 
         // Deactivating the client revokes its tokens at the validate endpoint.
-        json(put("/api/v1/clients/" + clientId + "/status").header("Authorization", bearer(platformToken)),
+        json(put("/api/v1/clients/" + clientId + "/status").header("Authorization", bearer(superAdminToken)),
                 "{\"status\":\"INACTIVE\"}").andExpect(status().isOk());
         json(post("/api/v1/auth/validate"), "{\"token\":\"%s\"}".formatted(serviceToken))
                 .andExpect(jsonPath("$.payload.reason").value("CLIENT_NOT_ACTIVE"));
@@ -391,8 +493,9 @@ class AuthServiceIntegrationTest {
         String adminEmail = uniqueId("lockadmin") + "@lock.test";
         String orgBody = json(post("/api/v1/organizations").header("Authorization", bearer(platformToken)),
                 """
-                {"orgCode":"%s","legalName":"Lock Org","displayName":"Lock",
-                 "admin":{"fullName":"Lena","email":"%s","password":"LenaPassw0rd"}}""".formatted(code, adminEmail))
+                {"platformId":"%s","orgCode":"%s","legalName":"Lock Org","displayName":"Lock",
+                 "admin":{"fullName":"Lena","email":"%s","password":"LenaPassw0rd"}}"""
+                        .formatted(platformId, code, adminEmail))
                 .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
         String orgId = JsonPath.read(orgBody, "$.payload.organization.id");
         String adminToken = login(adminEmail, "LenaPassw0rd", null);

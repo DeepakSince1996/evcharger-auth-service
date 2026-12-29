@@ -32,6 +32,7 @@ public final class OrgDto {
                 "organization": [
                   {
                     "id": "01a29d48-0778-7475-b5ae-8a8c0e9cb6e1",
+                    "platformId": "01a29d44-50a9-7eeb-aa8b-3ccce8a4289d",
                     "orgCode": "ACME",
                     "legalName": "Acme Energy Pvt Ltd",
                     "displayName": "Acme",
@@ -42,10 +43,11 @@ public final class OrgDto {
                     "createdAt": "2026-12-22T10:24:33.144243Z"
                   },
                   {
-                    "id": "01a29d44-50a9-7eeb-aa8b-3ccce8a4289d",
-                    "orgCode": "EVPLATFORM",
-                    "legalName": "EV Platform",
-                    "displayName": "EV Platform",
+                    "id": "01a29d49-69f0-73a2-9b26-1d7f9b2c5e3a",
+                    "platformId": "01a29d44-50a9-7eeb-aa8b-3ccce8a4289d",
+                    "orgCode": "VOLT",
+                    "legalName": "Volt Charging Pvt Ltd",
+                    "displayName": "Volt",
                     "status": "ACTIVE",
                     "supportEmail": null,
                     "supportPhone": null,
@@ -104,6 +106,8 @@ public final class OrgDto {
 
     @Doc(name = "OnboardOrganizationRequest", description = "Organization to onboard together with its first admin.")
     public record OnboardOrganizationRequest(
+            @Doc(required = true, nullable = false, description = "Platform (OEM) that owns this organization.")
+            @NotNull UUID platformId,
             @Doc(required = true, nullable = false, lengthMin = 3, lengthMax = 30,
                     description = "Unique organization code: letters, digits, '-' or '_'.", example = "ACME")
             @NotBlank @Pattern(regexp = "^[A-Za-z0-9_-]{3,30}$", message = "3-30 letters, digits, '-' or '_'") String orgCode,
@@ -145,6 +149,8 @@ public final class OrgDto {
     public record OrganizationResponse(
             @Doc(description = "Organization id.")
             UUID id,
+            @Doc(description = "Platform (OEM) that owns this organization.")
+            UUID platformId,
             @Doc(description = "Unique organization code.")
             String orgCode,
             @Doc(description = "Legal name.")
@@ -163,9 +169,9 @@ public final class OrgDto {
             Instant createdAt) {
 
         public static OrganizationResponse from(Organization org) {
-            return new OrganizationResponse(org.getId(), org.getOrgCode(), org.getLegalName(), org.getDisplayName(),
-                    org.getStatus(), org.getSupportEmail(), org.getSupportPhone(), org.getBillingEmail(),
-                    org.getCreatedAt());
+            return new OrganizationResponse(org.getId(), org.getPlatform().getId(), org.getOrgCode(), org.getLegalName(),
+                    org.getDisplayName(), org.getStatus(), org.getSupportEmail(), org.getSupportPhone(),
+                    org.getBillingEmail(), org.getCreatedAt());
         }
     }
 

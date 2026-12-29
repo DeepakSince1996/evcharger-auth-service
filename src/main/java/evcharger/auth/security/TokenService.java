@@ -34,7 +34,7 @@ public class TokenService {
     }
 
     public record UserTokenSubject(UUID userId, String email, String name, UUID organizationId, String organizationCode,
-                                   Set<String> roles, String clientId) {
+                                   UUID platformId, String platformCode, Set<String> roles, String clientId) {
     }
 
     public IssuedToken issueUserToken(UserTokenSubject subject) {
@@ -52,6 +52,10 @@ public class TokenService {
         if (subject.organizationId() != null) {
             builder.claim(Claims.ORG_ID, subject.organizationId().toString());
             builder.claim(Claims.ORG_CODE, subject.organizationCode());
+        }
+        if (subject.platformId() != null) {
+            builder.claim(Claims.PLATFORM_ID, subject.platformId().toString());
+            builder.claim(Claims.PLATFORM_CODE, subject.platformCode());
         }
         return sign(builder.build());
     }

@@ -9,11 +9,13 @@ import evcharger.auth.web.ClientController;
 import evcharger.auth.web.JwksController;
 import evcharger.auth.web.ApiResponse;
 import evcharger.auth.web.OrganizationController;
+import evcharger.auth.web.PlatformController;
 import evcharger.auth.web.UserController;
 import evcharger.auth.web.dto.AuthDto;
 import evcharger.auth.web.dto.ClientDto;
 import evcharger.auth.web.dto.HubScopeDto;
 import evcharger.auth.web.dto.OrgDto;
+import evcharger.auth.web.dto.PlatformDto;
 import evcharger.auth.web.dto.UserDto;
 import evcharger.documentation.AuthModelDocumentation;
 import org.springframework.beans.factory.annotation.Value;
@@ -55,6 +57,7 @@ public class ApiDocConfig {
     private DocumentResource resource() {
         LinkedHashMap<Class, String> controllers = new LinkedHashMap<>();
         controllers.put(AuthController.class, "Authentication");
+        controllers.put(PlatformController.class, "Platforms");
         controllers.put(OrganizationController.class, "Organizations");
         controllers.put(UserController.class, "Users");
         controllers.put(ClientController.class, "Clients");
@@ -77,7 +80,8 @@ public class ApiDocConfig {
 
     private static List<Class> dtoClasses() {
         List<Class> classes = new ArrayList<>();
-        for (Class<?> holder : List.of(AuthDto.class, ClientDto.class, HubScopeDto.class, OrgDto.class, UserDto.class)) {
+        for (Class<?> holder : List.of(AuthDto.class, ClientDto.class, HubScopeDto.class, OrgDto.class,
+                PlatformDto.class, UserDto.class)) {
             classes.addAll(List.of(holder.getDeclaredClasses()));
         }
         classes.add(ApiResponse.Status.class);

@@ -30,7 +30,7 @@ public class ClientService {
 
     @Transactional
     public ClientResponse register(RegisterClientRequest request, CurrentUser actor) {
-        actor.requirePlatformAdmin();
+        actor.requireSuperAdmin();
         if (clients.existsByClientId(request.clientId())) {
             throw ApiException.conflict("CLIENT_ID_IN_USE", "A client with this id already exists");
         }
@@ -52,13 +52,13 @@ public class ClientService {
 
     @Transactional(readOnly = true)
     public List<ClientResponse> list(CurrentUser actor) {
-        actor.requirePlatformAdmin();
+        actor.requireSuperAdmin();
         return clients.findAll().stream().map(c -> ClientResponse.from(c, null)).toList();
     }
 
     @Transactional
     public ClientResponse rotateSecret(String clientId, CurrentUser actor) {
-        actor.requirePlatformAdmin();
+        actor.requireSuperAdmin();
         RegisteredClient client = find(clientId);
         if (client.getClientType() != ClientType.SERVICE) {
             throw ApiException.badRequest("NO_SECRET", "Only SERVICE clients have a secret");
@@ -71,7 +71,7 @@ public class ClientService {
 
     @Transactional
     public ClientResponse setStatus(String clientId, RecordStatus status, CurrentUser actor) {
-        actor.requirePlatformAdmin();
+        actor.requireSuperAdmin();
         RegisteredClient client = find(clientId);
         client.setStatus(status);
         client.setUpdatedBy(actor.userId());

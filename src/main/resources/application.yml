@@ -49,13 +49,11 @@ auth:
     private-key: ${AUTH_JWT_PRIVATE_KEY:}
     public-key: ${AUTH_JWT_PUBLIC_KEY:}
     key-id: ${AUTH_JWT_KEY_ID:}
-  platform:
-    org-code: ${AUTH_PLATFORM_ORG_CODE:EVPLATFORM}
-    org-name: ${AUTH_PLATFORM_ORG_NAME:EV Platform}
-    admin-name: ${AUTH_PLATFORM_ADMIN_NAME:Platform Admin}
-    admin-email: ${AUTH_PLATFORM_ADMIN_EMAIL:admin@evcharger.local}
+  super-admin:
+    name: ${AUTH_SUPER_ADMIN_NAME:Super Admin}
+    email: ${AUTH_SUPER_ADMIN_EMAIL:admin@evcharger.local}
     # When empty a random password is generated and logged once on first start.
-    admin-password: ${AUTH_PLATFORM_ADMIN_PASSWORD:}
+    password: ${AUTH_SUPER_ADMIN_PASSWORD:}
   login:
     max-failed-attempts: ${AUTH_MAX_FAILED_ATTEMPTS:5}
   cors:

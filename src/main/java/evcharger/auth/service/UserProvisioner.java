@@ -64,6 +64,7 @@ public class UserProvisioner {
         user.setPhoneVerified(false);
         user.setStatus(UserAccountStatus.ACTIVE);
         user.setCustomerSegment(segment);
+        user.setSuperAdmin(false);
         user.setCreatedBy(actorId);
         return users.save(user);
     }

@@ -1,9 +1,10 @@
 # evcharger-auth-service
 
 Authentication and authorization server for the EV charger platform. It uses
-[`evcharger-model`](../evcharger-model) (auth entities: `Organization`, `UserAccount`, `OrgMember`,
-`OrgMemberRole`, `AuthCredential`, `UserVehicle`) as a library jar and issues RS256-signed JWTs that the
-Hub service, web UI and other services validate.
+[`evcharger-model`](../evcharger-model) (auth entities: `Platform`, `PlatformMember`,
+`PlatformMemberRole`, `Organization`, `UserAccount`, `OrgMember`, `OrgMemberRole`, `AuthCredential`,
+`UserVehicle`) as a library jar and issues RS256-signed JWTs that the Hub service, web UI and
+other services validate.
 
 Stack: Java 17, Spring Boot 4.1, Spring Security (JWT), Spring Data JPA, Flyway, PostgreSQL, Gradle, CODE-APIDoc.
 
@@ -25,36 +26,53 @@ cd ..\evcharger-auth-service
 | `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:5432/evcharger_auth` / `postgres` / `postgres` | database |
 | `AUTH_JWT_PRIVATE_KEY` / `AUTH_JWT_PUBLIC_KEY` | empty (ephemeral key) | PKCS#8 / X.509 PEM text or `file:` path. **Set in any shared environment.** |
 | `AUTH_JWT_ISSUER`, `AUTH_ACCESS_TOKEN_TTL`, `AUTH_REFRESH_TOKEN_TTL` | `evcharger-auth`, `15m`, `14d` | token settings |
-| `AUTH_PLATFORM_ORG_CODE`, `AUTH_PLATFORM_ADMIN_EMAIL`, `AUTH_PLATFORM_ADMIN_PASSWORD` | `EVPLATFORM`, `admin@evcharger.local`, generated and logged once | bootstrap platform admin |
+| `AUTH_SUPER_ADMIN_NAME`, `AUTH_SUPER_ADMIN_EMAIL`, `AUTH_SUPER_ADMIN_PASSWORD` | `Super Admin`, `admin@evcharger.local`, generated and logged once | bootstrap application super user |
 | `AUTH_CORS_ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:5173` | browser origins for the UI |
 | `LOG_DIR`, `LOG_LEVEL`, `LOG_LEVEL_ROOT` | `logs`, `INFO`, `INFO` | log file directory, level of `evcharger.auth`, root level |
 | `LOG_MAX_FILE_SIZE`, `LOG_MAX_HISTORY`, `LOG_TOTAL_SIZE_CAP` | `10MB`, `30`, `1GB` | file rotation: size per file, days kept, total cap |
 
 Logs go to the console and to `<LOG_DIR>/evcharger-auth-service.log` (`logback-spring.xml`). The file rolls daily and
-by size into gzipped `evcharger-auth-service.<date>.<n>.log.gz` files. The generated platform admin password is
+by size into gzipped `evcharger-auth-service.<date>.<n>.log.gz` files. The generated super admin password is
 written to the console only, never to the file. Tests log to the console only.
 
 Generate a key pair: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem`.
 
 ## Concepts
 
-* **Platform admin** – an `ADMIN` member of the platform organization (`EVPLATFORM`, created on first start).
-  Gets the synthetic role `PLATFORM_ADMIN`. Only platform admins onboard organizations and register clients.
-* **Organization** – tenant. Its `ADMIN` members manage its members. Roles come from `UserRole`
-  (`ADMIN`, `HUB_OWNER`, `HUB_GROUP_MANAGER`, `HUB_MANAGER`); a user belongs to at most one organization.
-  Org-scoped roles are only meaningful together with the token's `org_id`.
-* **Driver** – a self-registered user without an organization (role `DRIVER`) who manages their vehicles.
-* **Client** – an application registered with the auth server: `SERVICE` (back-end such as the Hub service,
-  has a secret, gets service tokens) or `WEB_APP` (UI, public, users log in through it; its id becomes the token `aud`).
+Three tiers, each created by the one above: **application super user** → **platform** (OEM) →
+**organization**.
+
+* **Application super user** – `UserAccount.superAdmin = true`. The one bootstrap account created
+  on first start (`auth.super-admin.*`); outside and above every platform and organization. Gets
+  the synthetic role `SUPER_ADMIN`. Only the super user onboards platforms, lists/suspends them,
+  and registers clients.
+* **Platform (OEM)** – a `Platform` tenant, created by the super user together with its first
+  `ADMIN` member. Its members get the synthetic role `PLATFORM_ADMIN` or `PLATFORM_USER`, scoped
+  to that one platform (the token's `platform_id`). Both platform admins and platform users
+  onboard organizations under their platform; only a platform admin updates the platform's own
+  profile or manages its members.
+* **Organization** – tenant, owned by exactly one platform (`platformId`). Its `ADMIN` members
+  manage its members. Roles come from `UserRole` (`ADMIN`, `HUB_OWNER`, `HUB_GROUP_MANAGER`,
+  `HUB_MANAGER`); a user belongs to at most one organization. Org-scoped roles are only
+  meaningful together with the token's `org_id`.
+* **Driver** – a self-registered user without an organization or platform (role `DRIVER`) who
+  manages their own vehicles.
+* **Client** – an application registered with the auth server: `SERVICE` (back-end such as the Hub
+  service, has a secret, gets service tokens) or `WEB_APP` (UI, public, users log in through it;
+  its id becomes the token `aud`).
+
+See `docs/platform-onboarding.md` for a full worked example with request/response bodies, from a
+fresh platform through to a driver registering a vehicle.
 
 ## Typical flow
 
-1. Platform admin logs in: `POST /api/v1/auth/login`.
-2. Register applications: `POST /api/v1/clients` (`SERVICE` returns the `clientSecret` once).
-3. Onboard an organization with its first admin: `POST /api/v1/organizations`.
-4. Org admin adds staff: `POST /api/v1/organizations/{orgId}/members` (omit `password` to get a one-time `temporaryPassword`).
-5. Users log in through the UI (`clientId` = the UI client) and call the Hub service with `Authorization: Bearer <accessToken>`.
-6. The Hub service validates the token (below) and uses `org_id` / `roles` to authorize.
+1. Super user logs in: `POST /api/v1/auth/login`.
+2. Super user onboards a platform with its first admin: `POST /api/v1/platforms`.
+3. Super user registers applications: `POST /api/v1/clients` (`SERVICE` returns the `clientSecret` once).
+4. Platform admin (or user) logs in and onboards an organization with its first admin: `POST /api/v1/organizations` (`platformId` required).
+5. Org admin adds staff: `POST /api/v1/organizations/{orgId}/members` (omit `password` to get a one-time `temporaryPassword`).
+6. Users log in through the UI (`clientId` = the UI client) and call the Hub service with `Authorization: Bearer <accessToken>`.
+7. The Hub service validates the token (below) and uses `org_id` / `roles` to authorize.
 
 ## API
 
@@ -64,16 +82,24 @@ Generate a key pair: `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:20
 | `POST /api/v1/auth/refresh` / `logout` `{refreshToken}` | public | rotate / revoke a refresh token (replay of a used token revokes all sessions) |
 | `POST /api/v1/auth/register` | public | driver self-registration |
 | `POST /api/v1/auth/client-token` `{clientId, clientSecret}` | public | service token for a `SERVICE` client |
-| `POST /api/v1/auth/validate` `{token, audience?}` | public | **authentication**: `active` + subject, org, roles (live state, so suspensions apply at once) |
-| `POST /api/v1/auth/authorize` `{token, organizationId?, requiredRoles?}` | public | **authorization**: `allowed` if the token's org matches and it holds any required role (`PLATFORM_ADMIN` bypasses) |
+| `POST /api/v1/auth/validate` `{token, audience?}` | public | **authentication**: `active` + subject, org, platform, roles (live state, so suspensions apply at once) |
+| `POST /api/v1/auth/authorize` `{token, organizationId?, requiredRoles?}` | public | **authorization**: `allowed` if the token's org matches and it holds any required role (`SUPER_ADMIN` bypasses; see note below) |
 | `POST /api/v1/auth/hub-access` `{token, organizationId}` | public | live hub and group scopes for a user token |
 | `GET /.well-known/jwks.json` | public | signing public keys |
-| `POST/GET /api/v1/organizations`, `GET/PATCH /{orgId}`, `PUT /{orgId}/status` | platform admin / org member / org admin | organizations |
+| `POST/GET /api/v1/platforms`, `GET/PATCH /{platformId}`, `PUT /{platformId}/status` | super user / platform member / platform admin | platforms (list and status: super user only) |
+| `POST/GET /api/v1/platforms/{platformId}/members`, `GET/PATCH/DELETE /{memberId}`, `POST /{memberId}/reset-password` | platform admin (read: platform members) | platform members and roles |
+| `POST/GET /api/v1/organizations`, `GET/PATCH /{orgId}`, `PUT /{orgId}/status` | platform member / org member / org admin | organizations (`onboard` requires `platformId`) |
 | `POST/GET /api/v1/organizations/{orgId}/members`, `GET/PATCH/DELETE /{memberId}`, `POST /{memberId}/reset-password` | org admin (read: org members, services) | members and roles |
 | `GET/PUT /api/v1/organizations/{orgId}/members/{memberId}/hub-scope` | org admin | read or replace assigned hub and group IDs |
 | `GET/PATCH /api/v1/users/me`, `POST /api/v1/users/me/password` | user | profile |
 | `GET/POST /api/v1/users/me/vehicles`, `GET/PUT/DELETE /{vehicleId}` | user | vehicles |
-| `POST/GET /api/v1/clients`, `POST /{clientId}/rotate-secret`, `PUT /{clientId}/status` | platform admin | application registration |
+| `POST/GET /api/v1/clients`, `POST /{clientId}/rotate-secret`, `PUT /{clientId}/status` | super user | application registration |
+
+`authorize()` only bypasses the org/role check for the global `SUPER_ADMIN`, not for
+`PLATFORM_ADMIN` — it has no DB access to compare a target organization's owning platform against
+the caller's platform id. Platform-scoped admin access is only honored where the organization is
+actually loaded (`OrganizationService`, `MemberService`), e.g. onboarding or updating an
+organization, not generic `authorize()` calls such as hub-scope assignment.
 
 API responses with a body use `{"payload": ..., "responseStatus": {"statusCode": "200",
 "statusDesc": "Success", "statusDetails": []}}`. HTTP status codes are unchanged. Lists, including
@@ -107,7 +133,8 @@ claim to authorities and use `org_id` for tenant checks.
 
 Access token claims: `iss`, `sub` (user id, or client id for service tokens), `aud`, `exp`, `iat`, `jti`,
 `token_use=access`, `token_type` (`USER`/`SERVICE`), `name`, `email`, `client_id`, `org_id`, `org_code`,
-`roles`, `scope` (service tokens).
+`platform_id`, `platform_code` (present when the subject belongs to a platform), `roles`, `scope`
+(service tokens).
 
 ## Notes
 
@@ -122,4 +149,5 @@ Access token claims: `iss`, `sub` (user id, or client id for service tokens), `a
 * Only the auth entities of the model jar are mapped (`@EntityScan`); the service adds `auth_client` and
   `auth_refresh_token` tables (Flyway `V1__auth_schema.sql`). Hibernate runs with `ddl-auto=validate`.
 * Soft-deleted rows keep their unique values (email, vehicle registration), so those cannot be reused.
-* Tests run on H2 (PostgreSQL mode); the migration has not been exercised against a real PostgreSQL here.
+* Tests run on H2 (PostgreSQL mode); migrations have also been verified against a real PostgreSQL instance.
+* See `CHANGELOG.md` for the platform-hierarchy change (added in `V3__platform_hierarchy.sql`) and what it affects.

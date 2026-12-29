@@ -5,8 +5,8 @@ spring:
     password:
 
 auth:
-  platform:
-    admin-email: root@evcharger.test
-    admin-password: RootPassw0rd!
+  super-admin:
+    email: root@evcharger.test
+    password: RootPassw0rd!
   login:
     max-failed-attempts: 3

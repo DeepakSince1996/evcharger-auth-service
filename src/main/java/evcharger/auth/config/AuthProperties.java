@@ -9,7 +9,7 @@ import java.util.List;
 @ConfigurationProperties(prefix = "auth")
 public record AuthProperties(
         @DefaultValue Jwt jwt,
-        @DefaultValue Platform platform,
+        @DefaultValue SuperAdmin superAdmin,
         @DefaultValue Login login,
         @DefaultValue Cors cors) {
 
@@ -22,13 +22,11 @@ public record AuthProperties(
             String keyId) {
     }
 
-    /** The organization whose ADMIN members act as platform administrators. */
-    public record Platform(
-            @DefaultValue("EVPLATFORM") String orgCode,
-            @DefaultValue("EV Platform") String orgName,
-            @DefaultValue("Platform Admin") String adminName,
-            @DefaultValue("admin@evcharger.local") String adminEmail,
-            String adminPassword) {
+    /** The application super user: the bootstrap root of the platform/organization hierarchy. */
+    public record SuperAdmin(
+            @DefaultValue("Super Admin") String name,
+            @DefaultValue("admin@evcharger.local") String email,
+            String password) {
     }
 
     public record Login(@DefaultValue("5") int maxFailedAttempts) {
